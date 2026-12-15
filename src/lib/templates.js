@@ -1,0 +1,342 @@
+import { fmt, levelOf, levelClass, ranges } from './scale';
+import { gkey, nkey, studentAvg, ranking, fullName } from '../store';
+
+export const esc = (s) =>
+  String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const nl2br = (s) => esc(s).replace(/\n/g, '<br>');
+
+export const compList = (txt) =>
+  String(txt || '')
+    .split('\n')
+    .map((x) => x.replace(/^\s*[•\-–*]\s*/, '').trim())
+    .filter(Boolean);
+
+// ---------------- tablas de notas ----------------
+function tablaClasico(rows) {
+  const body = rows
+    .map((r) => {
+      const cs = r.comps.length ? r.comps : ['—'];
+      return cs
+        .map(
+          (c, i) => `<tr>${i === 0 ? `<td rowspan="${cs.length}" class="c"><b>${esc(r.name)}</b></td>` : ''}<td>${esc(c)}</td>${
+            i === 0 ? `<td rowspan="${cs.length}" class="c"><b>${r.gradeTxt}</b></td>` : ''
+          }</tr>`
+        )
+        .join('');
+    })
+    .join('');
+  return `<table class="notas"><thead><tr><th>Materia</th><th style="width:58%">Competencias</th><th style="width:70px;text-align:center">Nota</th></tr></thead><tbody>${body}</tbody></table>`;
+}
+
+function tablaColombia(rows) {
+  const body = rows
+    .map(
+      (r) => `<tr><td class="asig"><b>${esc(r.name)}</b></td><td>${
+        r.comps.length ? `<ul>${r.comps.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : '—'
+      }</td><td class="c"><b>${r.gradeTxt}</b></td><td class="c lv ${levelClass(r.level)}">${esc(r.level || '—')}</td></tr>`
+    )
+    .join('');
+  return `<table class="notas"><thead><tr><th style="width:24%">Asignatura</th><th>Competencias evaluadas</th><th style="width:76px;text-align:center">Valoración</th><th style="width:84px;text-align:center">Desempeño</th></tr></thead><tbody>${body}</tbody></table>`;
+}
+
+function tablaDescriptivo(rows) {
+  const body = rows
+    .map(
+      (r) => `<tr><td class="asig"><b>${esc(r.name)}</b></td><td>${
+        r.comps.length ? `<ul>${r.comps.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : '—'
+      }</td><td class="c lv ${levelClass(r.level)}">${esc(r.level || '—')}</td></tr>`
+    )
+    .join('');
+  return `<table class="notas"><thead><tr><th style="width:26%">Asignatura</th><th>Competencias evaluadas</th><th style="width:96px;text-align:center">Desempeño</th></tr></thead><tbody>${body}</tbody></table>`;
+}
+
+export const TABLE_STYLES = {
+  clasico: { label: 'Clásica (materia · competencias · nota)', fn: tablaClasico },
+  colombia: { label: 'Con valoración y desempeño', fn: tablaColombia },
+  descriptivo: { label: 'Solo desempeño (sin número)', fn: tablaDescriptivo },
+};
+
+// ---------------- contexto ----------------
+export function buildContext(state, student, p, tableStyle = 'clasico') {
+  const sc = state.scale;
+  const sch = state.school;
+  const group = state.groups.find((g) => g.id === student.groupId) || {};
+  const subs = state.subjects.filter((x) => x.groupId === student.groupId);
+  const rows = subs.map((sub) => {
+    const g = state.grades[gkey(student.id, sub.id, p)];
+    return { name: sub.name, comps: compList(sub.comp && sub.comp[p]), grade: g, gradeTxt: fmt(sc, g), level: levelOf(sc, g) };
+  });
+  const avg = studentAvg(state, student.id, student.groupId, p);
+  const rk = ranking(state, student.groupId, p);
+  const note = state.notes[nkey(student.id, p)] || {};
+  const tabla = (TABLE_STYLES[tableStyle] || TABLE_STYLES.clasico).fn(rows);
+  const lines = String(sch.info || '').split('\n').map((x) => x.trim()).filter(Boolean);
+  const escala = `<table class="escala"><thead><tr><th colspan="4">Escala de valoración</th></tr></thead><tbody><tr>${ranges(sc)
+    .map(([n, a, b]) => `<td><b>${n}</b><br>${a} – ${b}</td>`)
+    .join('')}</tr></tbody></table>`;
+  const obs = note.obs ? `<div class="obs"><b>Observaciones</b><div>${nl2br(note.obs)}</div></div>` : '';
+  const firmas = `<div class="firmas"><div><span class="nm">${esc(group.teacher || '')}</span>${esc(sch.firmaIzq)}</div><div><span class="nm">${esc(sch.rector || '')}</span>${esc(sch.firmaDer)}</div></div>`;
+
+  return {
+    colegio: esc(sch.name),
+    info_html: lines.map((l) => `<p>${esc(l)}</p>`).join(''),
+    logo_img: sch.logo ? `<img class="logo" src="${sch.logo}" alt="">` : '',
+    logo_url: sch.logo || '',
+    color: /^#[0-9a-f]{3,8}$/i.test(sch.color) ? sch.color : '#0f766e',
+    titulo: esc(sch.titulo),
+    anio: esc(sch.anio),
+    estudiante: esc(fullName(student)),
+    nombres: esc(student.first),
+    apellidos: esc(student.last),
+    documento: esc(student.doc || ''),
+    foto_img: student.photo ? `<img class="photo" src="${student.photo}" alt="">` : '',
+    foto_url: student.photo || '',
+    grado: esc(group.name || ''),
+    jornada: esc(group.jornada || ''),
+    docente: esc(group.teacher || ''),
+    rector: esc(sch.rector || ''),
+    periodo: esc(state.periods[p] || `Periodo ${p + 1}`),
+    promedio: avg === null ? '—' : fmt(sc, avg),
+    desempeno_general: avg === null ? '' : levelOf(sc, avg),
+    puesto: rk.map[student.id] ? String(rk.map[student.id]) : '—',
+    total_estudiantes: String(rk.total),
+    fallas: esc(note.fallas || '0'),
+    observacion: nl2br(note.obs || ''),
+    observacion_bloque: obs,
+    fecha: new Date().toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' }),
+    tabla_notas: tabla,
+    escala,
+    firmas,
+    firma_izq: esc(sch.firmaIzq),
+    firma_der: esc(sch.firmaDer),
+  };
+}
+
+export const PLACEHOLDERS = [
+  ['colegio', 'Nombre de la institución'],
+  ['info_html', 'Líneas de resolución, DANE, NIT, dirección'],
+  ['logo_img', 'Logo del colegio (etiqueta <img> lista)'],
+  ['logo_url', 'Dirección de la imagen del logo, para usar en tu propio <img> o fondo'],
+  ['color', 'Color principal del colegio (#rrggbb)'],
+  ['titulo', 'Título del boletín'],
+  ['anio', 'Año lectivo'],
+  ['estudiante', 'Nombre completo del estudiante'],
+  ['nombres', 'Nombres'],
+  ['apellidos', 'Apellidos'],
+  ['documento', 'Documento de identidad'],
+  ['foto_img', 'Foto del estudiante (si tiene)'],
+  ['foto_url', 'Dirección de la foto del estudiante'],
+  ['grado', 'Grupo / grado'],
+  ['jornada', 'Jornada'],
+  ['docente', 'Director(a) de grupo'],
+  ['rector', 'Nombre del rector(a)'],
+  ['periodo', 'Nombre del periodo'],
+  ['promedio', 'Promedio del periodo'],
+  ['desempeno_general', 'Desempeño del promedio (Superior, Alto…)'],
+  ['puesto', 'Puesto del estudiante en el grupo'],
+  ['total_estudiantes', 'Estudiantes con nota en el grupo'],
+  ['fallas', 'Inasistencias'],
+  ['observacion', 'Texto de observaciones'],
+  ['observacion_bloque', 'Recuadro de observaciones (vacío si no hay)'],
+  ['fecha', 'Fecha de hoy'],
+  ['tabla_notas', 'Tabla de materias, competencias y notas'],
+  ['escala', 'Cuadro con la escala de valoración'],
+  ['firmas', 'Líneas de firma'],
+  ['firma_izq', 'Rótulo de la firma izquierda'],
+  ['firma_der', 'Rótulo de la firma derecha'],
+];
+
+export function renderTemplate(html, ctx) {
+  return String(html).replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k) => (k in ctx ? ctx[k] : ''));
+}
+
+// ---------------- plantillas incluidas ----------------
+const BASE_CSS = `
+@page{size:letter;margin:1.2cm}
+*{box-sizing:border-box}
+body{font-family:Arial,Helvetica,sans-serif;color:#151515;margin:0;font-size:12px;line-height:1.4}
+img.logo{width:84px;height:84px;object-fit:contain}
+img.photo{width:78px;height:78px;border-radius:50%;object-fit:cover}
+.head{display:flex;align-items:center;gap:16px;margin-bottom:12px}
+.head .txt{flex:1;text-align:center}
+.head h1{margin:0 0 3px;font-size:17px;text-transform:uppercase;letter-spacing:.2px}
+.head p{margin:1px 0;font-size:11px}
+table{width:100%;border-collapse:collapse}
+th,td{border:1px solid #bdbdbd;padding:6px 8px;vertical-align:top}
+th{background:#f0f0f0;text-align:left;font-size:11px}
+tr{break-inside:avoid;page-break-inside:avoid}
+td.c{text-align:center;vertical-align:middle}
+ul{margin:0;padding-left:16px}
+.obs{border:1px solid #bdbdbd;border-radius:4px;padding:8px 10px;margin-top:12px;min-height:46px}
+.firmas{display:flex;gap:48px;margin-top:64px;break-inside:avoid}
+.firmas>div{flex:1;text-align:center;border-top:1px solid #111;padding-top:4px;font-size:11px}
+.firmas .nm{display:block;font-weight:bold;margin-bottom:1px;min-height:14px}
+.escala{margin-top:12px;font-size:10.5px}
+.escala th{text-align:center}
+.escala td{text-align:center;width:25%}
+.lv.sup{color:#146c34}.lv.alt{color:#1a4f9c}.lv.bas{color:#8a5a00}.lv.baj{color:#a3201a}
+.lv{font-weight:bold}
+`;
+
+const wrap = (css, body) =>
+  `<!DOCTYPE html>\n<html lang="es"><head><meta charset="utf-8"><title>{{estudiante}} · {{periodo}}</title><style>${BASE_CSS}${css}</style></head><body>\n${body}\n</body></html>`;
+
+const T_CLASICO = wrap(
+  `.t{text-align:center;margin:10px 0;font-size:16px}
+.t2{text-align:center;margin:14px 0 8px;font-size:13px}
+.meta td{border:none;padding:3px 6px}
+.prom{text-align:right;margin:14px 0 0;font-size:13px}
+.notas td.asig{width:24%}`,
+  `<div class="head">{{logo_img}}<div class="txt"><h1>{{colegio}}</h1>{{info_html}}</div></div>
+<h2 class="t">{{titulo}}</h2>
+<table class="meta"><tr><td style="width:90px"><b>Estudiante:</b></td><td>{{estudiante}}</td><td rowspan="4" style="text-align:center;width:100px">{{foto_img}}</td></tr>
+<tr><td><b>Grado:</b></td><td>{{grado}}</td></tr>
+<tr><td><b>Periodo:</b></td><td>{{periodo}} · {{anio}}</td></tr>
+<tr><td><b>Jornada:</b></td><td>{{jornada}}</td></tr></table>
+<h3 class="t2">Evaluación de competencias</h3>
+{{tabla_notas}}
+<p class="prom">Promedio general: <b>{{promedio}}</b></p>
+{{observacion_bloque}}
+{{firmas}}`
+);
+
+const T_COLOMBIA = wrap(
+  `.band{background:{{color}};color:#fff;text-align:center;font-weight:bold;letter-spacing:.4px;padding:6px;margin-bottom:8px;text-transform:uppercase;font-size:12px}
+.grid td{padding:5px 8px}
+.grid td.k{background:#f3f3f3;font-weight:bold;width:92px;font-size:11px}
+.grid td.ph{width:100px;text-align:center;vertical-align:middle;border-left:1px solid #bdbdbd}
+.notas{margin-top:10px}
+.notas th{background:{{color}};color:#fff;border-color:{{color}}}
+.notas td.asig{width:24%}
+.resumen{margin-top:10px}
+.resumen td{font-size:13px;padding:7px 10px;background:#f7f7f7}`,
+  `<div class="head">{{logo_img}}<div class="txt"><h1>{{colegio}}</h1>{{info_html}}</div></div>
+<div class="band">{{titulo}} · {{periodo}} · {{anio}}</div>
+<table class="grid"><tr><td class="k">Estudiante</td><td colspan="3">{{estudiante}}</td><td class="ph" rowspan="3">{{foto_img}}</td></tr>
+<tr><td class="k">Grado</td><td>{{grado}}</td><td class="k">Jornada</td><td>{{jornada}}</td></tr>
+<tr><td class="k">Documento</td><td>{{documento}}</td><td class="k">Inasistencias</td><td>{{fallas}}</td></tr></table>
+{{tabla_notas}}
+<table class="resumen"><tr><td>Promedio del periodo: <b>{{promedio}}</b> · {{desempeno_general}}</td><td style="text-align:right">Puesto: <b>{{puesto}}</b> de {{total_estudiantes}}</td></tr></table>
+{{observacion_bloque}}
+{{escala}}
+{{firmas}}`
+);
+
+const T_MODERNO = wrap(
+  `body{font-size:12.5px}
+.top{background:{{color}};color:#fff;border-radius:10px;padding:14px 18px;display:flex;align-items:center;gap:16px}
+.top img.logo{background:#fff;border-radius:8px;padding:4px;width:72px;height:72px}
+.top h1{margin:0;font-size:18px;text-transform:uppercase}
+.top p{margin:2px 0 0;font-size:10.5px;opacity:.92}
+.who{display:flex;align-items:center;gap:14px;margin:16px 0 4px}
+.who h2{margin:0;font-size:20px}
+.who .sub{color:#555;margin-top:3px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px}
+.chips span{border:1px solid #cfcfcf;border-radius:99px;padding:3px 11px;font-size:11px}
+.chips b{color:{{color}}}
+.notas th{background:#fff;color:{{color}};border:none;border-bottom:2px solid {{color}};text-transform:uppercase;font-size:10.5px}
+.notas td{border:none;border-bottom:1px solid #e2e2e2}
+.notas td.asig{width:24%}
+.sum{display:flex;gap:10px;margin-top:12px}
+.sum div{flex:1;border:1px solid #d6d6d6;border-radius:8px;padding:8px 12px;text-align:center}
+.sum b{display:block;font-size:20px;color:{{color}}}`,
+  `<div class="top">{{logo_img}}<div><h1>{{colegio}}</h1>{{info_html}}</div></div>
+<div class="who">{{foto_img}}<div><h2>{{estudiante}}</h2><div class="sub">{{titulo}} · {{periodo}} · {{anio}}</div></div></div>
+<div class="chips"><span>Grado <b>{{grado}}</b></span><span>Jornada <b>{{jornada}}</b></span><span>Inasistencias <b>{{fallas}}</b></span></div>
+{{tabla_notas}}
+<div class="sum"><div><b>{{promedio}}</b>Promedio</div><div><b>{{desempeno_general}}</b>Desempeño</div><div><b>{{puesto}} / {{total_estudiantes}}</b>Puesto</div></div>
+{{observacion_bloque}}
+{{escala}}
+{{firmas}}`
+);
+
+const T_DESCRIPTIVO = wrap(
+  `.t{text-align:center;margin:10px 0;font-size:16px}
+.meta td{border:none;padding:3px 6px}
+.notas{margin-top:10px}
+.notas th{background:{{color}};color:#fff;border-color:{{color}}}
+.notas td.asig{width:26%}
+.final{margin-top:12px;font-size:13px}`,
+  `<div class="head">{{logo_img}}<div class="txt"><h1>{{colegio}}</h1>{{info_html}}</div></div>
+<h2 class="t">{{titulo}}</h2>
+<table class="meta"><tr><td style="width:90px"><b>Estudiante:</b></td><td>{{estudiante}}</td><td rowspan="4" style="text-align:center;width:100px">{{foto_img}}</td></tr>
+<tr><td><b>Grado:</b></td><td>{{grado}}</td></tr>
+<tr><td><b>Periodo:</b></td><td>{{periodo}} · {{anio}}</td></tr>
+<tr><td><b>Jornada:</b></td><td>{{jornada}}</td></tr></table>
+{{tabla_notas}}
+<p class="final">Desempeño general del periodo: <b>{{desempeno_general}}</b></p>
+{{observacion_bloque}}
+{{escala}}
+{{firmas}}`
+);
+
+export const BUILTIN_TEMPLATES = [
+  { id: 'clasico', name: 'Clásico institucional', desc: 'Encabezado centrado, tabla de materia, competencias y nota.', tableStyle: 'clasico', html: T_CLASICO, builtin: true },
+  { id: 'colombia', name: 'Evaluativo Colombia', desc: 'Valoración numérica y desempeño Superior / Alto / Básico / Bajo, puesto, inasistencias y escala.', tableStyle: 'colombia', html: T_COLOMBIA, builtin: true },
+  { id: 'moderno', name: 'Moderno con franja de color', desc: 'Franja con el color del colegio y resumen con promedio, desempeño y puesto.', tableStyle: 'colombia', html: T_MODERNO, builtin: true },
+  { id: 'descriptivo', name: 'Descriptivo (sin números)', desc: 'Solo desempeños cualitativos. Útil para preescolar y primeros grados.', tableStyle: 'descriptivo', html: T_DESCRIPTIVO, builtin: true },
+];
+
+export const allTemplates = (state) => [...BUILTIN_TEMPLATES, ...(state.templates || [])];
+export const currentTemplate = (state) => allTemplates(state).find((t) => t.id === state.templateId) || BUILTIN_TEMPLATES[0];
+
+export function renderBulletin(state, student, p, template) {
+  const ctx = buildContext(state, student, p, template.tableStyle);
+  return renderTemplate(template.html, ctx);
+}
+
+// ---------------- armar documento (uno o varios boletines) ----------------
+function sanitize(doc) {
+  doc.querySelectorAll('script,iframe,object,embed').forEach((n) => n.remove());
+  doc.querySelectorAll('*').forEach((n) => {
+    [...n.attributes].forEach((a) => {
+      if (a.name.toLowerCase().startsWith('on')) n.removeAttribute(a.name);
+    });
+  });
+}
+
+const TOOLBAR = `<div class="noprint" style="position:sticky;top:0;z-index:9;background:#111;color:#fff;padding:10px 14px;display:flex;gap:12px;align-items:center;font:14px system-ui,sans-serif"><button onclick="window.print()" style="font:600 15px system-ui;padding:10px 16px;border:0;border-radius:8px;background:#fff;color:#111;cursor:pointer">Imprimir / Guardar PDF</button><span style="opacity:.8">En el celular elige “Guardar como PDF” en el diálogo de impresión.</span></div>`;
+
+export function composeDocument(htmls, { preview = false, toolbar = false } = {}) {
+  const docs = htmls.map((h) => new DOMParser().parseFromString(h.replace(/<!--[\s\S]*?-->/g, ''), 'text/html'));
+  docs.forEach(sanitize);
+  const head = docs[0].head.innerHTML;
+  const sections = docs.map((d) => `<section class="boletin-page">${d.body.innerHTML}</section>`).join('');
+  const extra = `<style>.boletin-page{break-after:page;page-break-after:always}.boletin-page:last-child{break-after:auto;page-break-after:auto}${
+    preview ? 'html{background:#fff}body{padding:1.2cm}' : '@media screen{body{max-width:816px;margin:0 auto;padding:1.2cm}}'
+  }@media print{.noprint{display:none!important}body{padding:0!important;max-width:none!important}}</style>`;
+  return `<!DOCTYPE html><html lang="es"><head>${head}${extra}</head><body>${toolbar ? TOOLBAR : ''}${sections}</body></html>`;
+}
+
+export function openForPrint(html) {
+  const w = window.open('', '_blank');
+  if (w) {
+    w.document.open();
+    w.document.write(html);
+    w.document.close();
+    if (window.matchMedia('(pointer:fine)').matches) w.onload = () => setTimeout(() => w.print(), 300);
+    return true;
+  }
+  // Respaldo: imprimir desde un iframe oculto
+  const f = document.createElement('iframe');
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  f.setAttribute('sandbox', 'allow-same-origin allow-modals');
+  f.onload = () => setTimeout(() => {
+    try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { /* nada */ }
+    setTimeout(() => f.remove(), 60000);
+  }, 300);
+  document.body.appendChild(f);
+  f.srcdoc = html.replace(/<div class="noprint"[\s\S]*?<\/div>/, '');
+  return true;
+}
+
+export const SAMPLE_TEMPLATE_FILE = () => {
+  const t = BUILTIN_TEMPLATES[1].html;
+  return `<!-- PLANTILLA DE BOLETÍN
+Edita el diseño como quieras (HTML y CSS normales). Donde necesites datos escribe un marcador entre llaves dobles, por ejemplo {{estudiante}}.
+
+Marcadores disponibles:
+${PLACEHOLDERS.map(([k, d]) => `  {{${k}}} — ${d}`).join('\n')}
+-->
+${t}`;
+};
