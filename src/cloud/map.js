@@ -41,6 +41,7 @@ export function toRows(state, schoolId, isAdmin) {
         scale: state.scale,
         periods: state.periods,
         template_id: state.templateId,
+        design: state.design || {},
         logo_path: sch.logo ? logoPath(schoolId) : sch.logoPath || null,
       },
     };
@@ -131,6 +132,7 @@ export function rowsToState(def, d) {
     scale: { ...def.scale, ...(s.scale || {}) },
     periods: Array.isArray(s.periods) && s.periods.length ? s.periods : def.periods,
     templateId: s.template_id || 'clasico',
+    design: { ...def.design, ...(s.design || {}) },
     groups: d.groups.map((g) => ({ id: g.id, name: g.name, jornada: g.jornada, teacher: g.teacher_name })),
     students: d.students.map((x) => ({
       id: x.id, groupId: x.group_id, first: x.first_name, last: x.last_name, doc: x.doc || '', photo: '', photoPath: x.photo_path || '',

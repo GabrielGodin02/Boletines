@@ -45,3 +45,6 @@ Si dos personas editan lo mismo a la vez, gana el último en guardar. Los cambio
 pestaña: la app avisa si intentas cerrarla con cambios pendientes.
 
 Un docente que intente un cambio no permitido recibe un aviso y la app restaura los datos del servidor.
+
+## Migración 0003 (diseño del boletín)
+Aplica también `supabase/migrations/0003_bulletin_design.sql` (agrega `schools.design` para guardar tipo de letra, color y tamaño de hoja).

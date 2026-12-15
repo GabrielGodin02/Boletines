@@ -71,7 +71,14 @@ export default function Grades({ go }) {
   const sub = subs.find((x) => x.id === subId) || subs[0];
   const studs = useMemo(() => sortStudents(state.students.filter((x) => x.groupId === g?.id)), [state.students, g]);
 
-  if (!g) return null;
+  if (!g)
+    return (
+      <Empty title="Aún no tienes grupos">
+        Crea tu primer grupo y pega la lista de estudiantes. Puedes moverte por las otras pestañas cuando quieras.
+        <br />
+        <button className="btn primary" style={{ marginTop: 14 }} onClick={() => go('estudiantes')}>Crear un grupo</button>
+      </Empty>
+    );
   if (!studs.length)
     return (
       <Empty title="Aún no hay estudiantes en este grupo">

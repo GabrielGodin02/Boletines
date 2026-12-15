@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { Field } from '../ui';
+import { resizeImage } from '../lib/images';
 
 const back = () => window.location.origin + window.location.pathname;
 
@@ -119,6 +120,10 @@ export function SchoolGate({ session, onOpen, onSignOut, hasLocalData }) {
   const [list, setList] = useState(null);
   const [err, setErr] = useState('');
   const [name, setName] = useState('');
+  const [logo, setLogo] = useState('');
+  const [info, setInfo] = useState('Resolución de aprobación No. ___\nDANE ___ · NIT ___\nDirección · Ciudad');
+  const [color, setColor] = useState('#0f766e');
+  const [rector, setRector] = useState('');
   const [importLocal, setImportLocal] = useState(true);
   const [busy, setBusy] = useState(false);
 
@@ -146,7 +151,13 @@ export function SchoolGate({ session, onOpen, onSignOut, hasLocalData }) {
     const { data, error } = await supabase.rpc('create_school', { p_name: name.trim() });
     setBusy(false);
     if (error) return setErr(msg(error));
-    onOpen({ id: data, role: 'owner', name: name.trim(), importLocal: hasLocalData && importLocal });
+    onOpen({ id: data, role: 'owner', name: name.trim(), importLocal: hasLocalData && importLocal, setup: { logo, info, color, rector: rector.trim() } });
+  };
+  const pickLogo = async (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    try { setLogo(await resizeImage(f, { max: 700, type: 'image/webp', quality: 0.92, trim: true })); } catch (er) { setErr(er.message); }
   };
 
   const open = (r) => { try { localStorage.setItem(LAST, r.id); } catch (e) { /* nada */ } onOpen(r); };
@@ -167,9 +178,24 @@ export function SchoolGate({ session, onOpen, onSignOut, hasLocalData }) {
         </ul>
       )}
       <form onSubmit={create}>
-        <Field label={list.length ? 'O crea otro colegio' : 'Nombre de la institución'}>
+        {list.length > 0 && <h3 className="h3">O crea otro colegio</h3>}
+        <div className="logo-pick">
+          <div className="logo-box">{logo ? <img src={logo} alt="Logo del colegio" /> : <span className="muted">Sin logo</span>}</div>
+          <div className="stack">
+            <label className="btn small">{logo ? 'Cambiar logo' : 'Subir logo'}<input type="file" accept="image/*" hidden onChange={pickLogo} /></label>
+            {logo && <button type="button" className="btn small ghost" onClick={() => setLogo('')}>Quitar</button>}
+          </div>
+        </div>
+        <Field label="Nombre de la institución">
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Ej: Colegio San José" />
         </Field>
+        <Field label="Datos bajo el nombre" hint="Una línea por dato: resolución, DANE, NIT, dirección, teléfono…">
+          <textarea rows={3} value={info} onChange={(e) => setInfo(e.target.value)} />
+        </Field>
+        <div className="two">
+          <Field label="Rector(a)"><input value={rector} onChange={(e) => setRector(e.target.value)} placeholder="Nombre completo" /></Field>
+          <Field label="Color del colegio"><input type="color" className="color" value={color} onChange={(e) => setColor(e.target.value)} /></Field>
+        </div>
         {hasLocalData && (
           <label className="check"><input type="checkbox" checked={importLocal} onChange={(e) => setImportLocal(e.target.checked)} /> Importar los datos que ya tengo guardados en este dispositivo</label>
         )}

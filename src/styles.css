@@ -259,3 +259,8 @@ fieldset.plain:disabled { opacity: 0.6; }
 .sync.offline, .sync.error { background: var(--baj-bg); color: var(--baj); }
 @media (max-width: 380px) { .sync { display: none; } }
 .auth .check { margin-bottom: 12px; }
+
+.color-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.color-row input[type='color'] { width: 72px; }
+.guide-skip { margin-top: 4px; }
+.steps li.done button { opacity: 0.6; text-decoration: line-through; }

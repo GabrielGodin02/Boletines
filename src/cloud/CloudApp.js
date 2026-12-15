@@ -106,11 +106,17 @@ function CloudSchool({ school, session, onSwitch, children }) {
             imported = true;
           }
         }
+        if (school.setup) {
+          // datos del formulario de creación: se aplican al colegio recién creado y se suben
+          const st = school.setup;
+          initial = { ...initial, school: { ...initial.school, logo: st.logo || initial.school.logo, info: st.info, color: st.color, rector: st.rector || initial.school.rector } };
+          imported = true;
+        }
         if (!off) setInit({ cloud, initial, imported });
       } catch (e) { if (!off) setErr((e && e.message) || 'No se pudo cargar el colegio.'); }
     })();
     return () => { off = true; };
-  }, [school.id, school.importLocal]);
+  }, [school.id, school.importLocal, school.setup]);
 
   const syncer = useMemo(
     () => init && createSyncer({

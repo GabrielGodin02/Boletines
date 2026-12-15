@@ -5,16 +5,17 @@ import {
   PLACEHOLDERS, SAMPLE_TEMPLATE_FILE, BUILTIN_TEMPLATES,
 } from '../lib/templates';
 import { downloadFile, readText, safeName } from '../lib/images';
+import { FONTS, PAGES, getDesign } from '../lib/design';
+import { buildPdf, savePdf, canPdf } from '../lib/pdf';
 import { useCloud } from '../cloud/CloudApp';
 import { Empty, Field, Sheet, IconChevronL, IconChevronR, IconPrint, IconDownload, IconUpload, IconCopy, IconEdit, IconCheck, useUI } from '../ui';
 
-const PAGE_W = 816; // carta a 96 dpi
-
-function Preview({ html }) {
+function Preview({ html, pageW, pageH }) {
+  const PAGE_W = pageW;
   const wrap = useRef(null);
   const frame = useRef(null);
   const [scale, setScale] = useState(0.45);
-  const [h, setH] = useState(1056);
+  const [h, setH] = useState(pageH);
 
   useEffect(() => {
     const fit = () => wrap.current && setScale(Math.min(1, wrap.current.clientWidth / PAGE_W));
@@ -22,12 +23,13 @@ function Preview({ html }) {
     const ro = new ResizeObserver(fit);
     ro.observe(wrap.current);
     return () => ro.disconnect();
-  }, []);
+    // eslint-disable-next-line
+  }, [PAGE_W]);
 
   const measure = () => {
     try {
       const d = frame.current.contentDocument;
-      setH(Math.max(1056, d.documentElement.scrollHeight));
+      setH(Math.max(pageH, d.documentElement.scrollHeight));
     } catch (e) { /* nada */ }
   };
 
@@ -111,8 +113,36 @@ function TemplateSheet({ onClose }) {
     );
   }
 
+  const design = getDesign(state);
+  const setDesign = (k, v) => update((s) => ({ ...s, design: { ...(s.design || {}), [k]: v } }));
+
   return (
-    <Sheet title="Plantillas de boletín" onClose={onClose} wide>
+    <Sheet title="Plantilla y diseño" onClose={onClose} wide>
+      <div className="card inner">
+        <b>Diseño del boletín</b>
+        <p className="muted">Se aplica a las plantillas incluidas, a la vista previa y al PDF.</p>
+        <fieldset className="plain" disabled={!canAdmin}>
+          <div className="two">
+            <Field label="Tipo de letra">
+              <select value={design.font} onChange={(e) => setDesign('font', e.target.value)}>
+                {Object.entries(FONTS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+              </select>
+            </Field>
+            <Field label="Tamaño de hoja">
+              <select value={design.page} onChange={(e) => setDesign('page', e.target.value)}>
+                {Object.entries(PAGES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+              </select>
+            </Field>
+          </div>
+          <Field label="Color del boletín" hint="Franjas y encabezados de la tabla.">
+            <div className="color-row">
+              <input type="color" className="color" value={design.color} onChange={(e) => setDesign('color', e.target.value)} />
+              <button className="btn small ghost" onClick={() => setDesign('color', '')} disabled={!(state.design && state.design.color)}>Usar el color del colegio</button>
+            </div>
+          </Field>
+        </fieldset>
+        {!canAdmin && <p className="hint">Solo los administradores pueden cambiar el diseño.</p>}
+      </div>
       <ul className="tpl-list">
         {list.map((t) => (
           <li key={t.id} className={'tpl' + (t.id === cur.id ? ' on' : '')}>
@@ -160,10 +190,13 @@ export default function Bulletins() {
   const student = studs.find((x) => x.id === sid) || studs[0];
   const tpl = currentTemplate(state);
 
+  const design = getDesign(state);
   const html = useMemo(
-    () => (student ? composeDocument([renderBulletin(state, student, p, tpl)], { preview: true }) : ''),
+    () => (student ? composeDocument([renderBulletin(state, student, p, tpl)], { preview: true, design }) : ''),
+    // eslint-disable-next-line
     [state, student, p, tpl]
   );
+  const [busy, setBusy] = useState(false);
 
   if (!g) return <Empty title="Primero crea un grupo">Ve a Estudiantes para empezar.</Empty>;
   if (!studs.length) return <Empty title="Este grupo no tiene estudiantes">Agrega estudiantes y notas para generar boletines.</Empty>;
@@ -173,10 +206,25 @@ export default function Bulletins() {
   const note = state.notes[nkey(student.id, p)] || {};
   const setNote = (k, v) => update((s) => ({ ...s, notes: { ...s.notes, [nkey(student.id, p)]: { ...(s.notes[nkey(student.id, p)] || {}), [k]: v } } }));
 
-  const docFor = (list, opts) => composeDocument(list.map((x) => renderBulletin(state, x, p, tpl)), opts);
+  const docFor = (list, opts) => composeDocument(list.map((x) => renderBulletin(state, x, p, tpl)), { ...opts, design });
   const printOne = () => openForPrint(docFor([student], { toolbar: true }));
-  const printAll = () => { openForPrint(docFor(studs, { toolbar: true })); toast(`Preparando ${studs.length} boletines`); };
-  const download = () => downloadFile(`Boletin_${safeName(student.last + ' ' + student.first)}_${safeName(state.periods[p])}.html`, docFor([student], {}));
+  const pdfOk = canPdf(tpl);
+  const makePdf = async (list, name) => {
+    if (!pdfOk) {
+      toast('Esta plantilla es tu propio HTML: en el diálogo de impresión elige “Guardar como PDF”.');
+      openForPrint(docFor(list, { toolbar: true }));
+      return;
+    }
+    setBusy(true);
+    try {
+      savePdf(await buildPdf(state, list, p, tpl), name);
+    } catch (err) {
+      toast('No se pudo crear el PDF. Prueba con Imprimir.');
+    }
+    setBusy(false);
+  };
+  const pdfOne = () => makePdf([student], `Boletin_${safeName(student.last + ' ' + student.first)}_${safeName(state.periods[p])}.pdf`);
+  const pdfAll = () => makePdf(studs, `Boletines_${safeName(g.name)}_${safeName(state.periods[p])}.pdf`);
 
   return (
     <>
@@ -190,10 +238,10 @@ export default function Bulletins() {
 
       <div className="tpl-bar">
         <div className="grow"><span className="eyebrow">Plantilla</span><div className="name">{tpl.name}</div></div>
-        <button className="btn small" onClick={() => setTplSheet(true)}>Cambiar / editar</button>
+        <button className="btn small" onClick={() => setTplSheet(true)}>Plantilla y diseño</button>
       </div>
 
-      <Preview html={html} />
+      <Preview key={design.page} html={html} pageW={design.pageDef.w} pageH={design.pageDef.h} />
 
       <section className="card">
         <h3 className="h3">Datos de este boletín</h3>
@@ -208,11 +256,11 @@ export default function Bulletins() {
       </section>
 
       <div className="actions">
-        <button className="btn primary" onClick={printOne}><IconPrint size={18} /> Imprimir / PDF</button>
-        <button className="btn" onClick={download}><IconDownload size={18} /> Descargar</button>
-        <button className="btn" onClick={printAll}>Todo el grupo ({studs.length})</button>
+        <button className="btn primary" onClick={pdfOne} disabled={busy}><IconDownload size={18} /> {busy ? 'Creando PDF…' : 'Descargar PDF'}</button>
+        <button className="btn" onClick={pdfAll} disabled={busy}>PDF de todo el grupo ({studs.length})</button>
+        <button className="btn" onClick={printOne}><IconPrint size={18} /> Imprimir</button>
       </div>
-      <p className="hint center">Para guardar en PDF desde el celular: toca “Imprimir / PDF” y en el diálogo elige “Guardar como PDF”.</p>
+      {!pdfOk && <p className="hint center">Tu plantilla propia (HTML) se guarda como PDF desde el diálogo de impresión.</p>}
 
       {tplSheet && <TemplateSheet onClose={() => setTplSheet(false)} />}
     </>

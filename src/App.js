@@ -52,11 +52,14 @@ function ContextBar({ showPeriod }) {
   );
 }
 
-function Welcome({ go }) {
+function Welcome({ go, onSkip }) {
   const { state, update } = useStore();
   const { toast } = useUI();
   const cloud = useCloud();
   const named = state.school.name !== 'Nombre de tu institución';
+  const hasGroups = state.groups.length > 0;
+  const hasSubjects = state.subjects.length > 0;
+  const hasGrades = Object.keys(state.grades).length > 0;
   if (cloud && !cloud.isAdmin)
     return (
       <section className="card hero">
@@ -72,12 +75,14 @@ function Welcome({ go }) {
         <p>Deja listo tu colegio una sola vez y después solo llenas las notas de cada periodo.</p>
         <ol className="steps">
           <li className={named ? 'done' : ''}><button onClick={() => go('colegio')}>Pon el nombre y el logo de tu institución</button></li>
-          <li><button onClick={() => go('estudiantes')}>Crea un grupo y pega la lista de estudiantes</button></li>
-          <li><button onClick={() => go('materias')}>Agrega las materias y sus competencias por periodo</button></li>
-          <li><button onClick={() => go('notas')}>Ingresa las notas y genera los boletines</button></li>
+          <li className={hasGroups ? 'done' : ''}><button onClick={() => go('estudiantes')}>Crea un grupo y pega la lista de estudiantes</button></li>
+          <li className={hasSubjects ? 'done' : ''}><button onClick={() => go('materias')}>Agrega las materias y sus competencias por periodo</button></li>
+          <li className={hasGrades ? 'done' : ''}><button onClick={() => go('notas')}>Ingresa las notas y genera los boletines</button></li>
         </ol>
+        <p className="hint">Puedes seguir los pasos en orden o moverte libremente por las pestañas de abajo.</p>
         <div className="toolbar wrap">
-          <button className="btn primary" onClick={() => go('estudiantes')}>Empezar</button>
+          <button className="btn primary" onClick={() => go(named ? 'estudiantes' : 'colegio')}>{named ? 'Crear mi primer grupo' : 'Empezar'}</button>
+          <button className="btn ghost" onClick={onSkip}>Omitir guía</button>
           {!cloud && <button className="btn" onClick={() => { update((s) => demoState(s)); toast('Datos de ejemplo cargados'); }}>Ver con datos de ejemplo</button>}
         </div>
       </section>
@@ -91,6 +96,9 @@ function Shell() {
   const { state } = useStore();
   const cloud = useCloud();
   const [tab, setTab] = useState('notas');
+  const guideKey = 'boletines.guide.' + (cloud ? cloud.schoolId : 'local');
+  const [skipGuide, setSkipGuide] = useState(() => { try { return localStorage.getItem(guideKey) === '1'; } catch (e) { return false; } });
+  const skip = () => { setSkipGuide(true); try { localStorage.setItem(guideKey, '1'); } catch (e) { /* nada */ } };
   const sch = state.school;
 
   useEffect(() => {
@@ -102,11 +110,12 @@ function Shell() {
   }, [sch.color]);
 
   const hasGroups = state.groups.length > 0;
-  const needsWelcome = !hasGroups && (tab === 'notas' || tab === 'materias' || tab === 'boletines');
+  // La guía solo ocupa la pestaña de inicio (Notas) y se puede omitir; las demás pestañas siempre se pueden abrir
+  const needsWelcome = !hasGroups && tab === 'notas' && !skipGuide;
   const cur = TABS.find((t) => t[0] === tab);
 
   let body;
-  if (needsWelcome) body = <Welcome go={setTab} />;
+  if (needsWelcome) body = <Welcome go={setTab} onSkip={skip} />;
   else if (tab === 'notas') body = <Grades go={setTab} />;
   else if (tab === 'estudiantes') body = <Students />;
   else if (tab === 'materias') body = <Subjects />;

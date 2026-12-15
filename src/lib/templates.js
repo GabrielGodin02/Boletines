@@ -1,5 +1,6 @@
 import { fmt, levelOf, levelClass, ranges } from './scale';
 import { gkey, nkey, studentAvg, ranking, fullName } from '../store';
+import { getDesign } from './design';
 
 export const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -70,6 +71,7 @@ export function buildContext(state, student, p, tableStyle = 'clasico') {
   const rk = ranking(state, student.groupId, p);
   const note = state.notes[nkey(student.id, p)] || {};
   const tabla = (TABLE_STYLES[tableStyle] || TABLE_STYLES.clasico).fn(rows);
+  const design = getDesign(state);
   const lines = String(sch.info || '').split('\n').map((x) => x.trim()).filter(Boolean);
   const escala = `<table class="escala"><thead><tr><th colspan="4">Escala de valoración</th></tr></thead><tbody><tr>${ranges(sc)
     .map(([n, a, b]) => `<td><b>${n}</b><br>${a} – ${b}</td>`)
@@ -82,7 +84,9 @@ export function buildContext(state, student, p, tableStyle = 'clasico') {
     info_html: lines.map((l) => `<p>${esc(l)}</p>`).join(''),
     logo_img: sch.logo ? `<img class="logo" src="${sch.logo}" alt="">` : '',
     logo_url: sch.logo || '',
-    color: /^#[0-9a-f]{3,8}$/i.test(sch.color) ? sch.color : '#0f766e',
+    color: design.color,
+    fuente: design.fontDef.css,
+    hoja: design.pageDef.css,
     titulo: esc(sch.titulo),
     anio: esc(sch.anio),
     estudiante: esc(fullName(student)),
@@ -117,7 +121,9 @@ export const PLACEHOLDERS = [
   ['info_html', 'Líneas de resolución, DANE, NIT, dirección'],
   ['logo_img', 'Logo del colegio (etiqueta <img> lista)'],
   ['logo_url', 'Dirección de la imagen del logo, para usar en tu propio <img> o fondo'],
-  ['color', 'Color principal del colegio (#rrggbb)'],
+  ['color', 'Color del boletín (#rrggbb), el que se elige en Diseño'],
+  ['fuente', 'Tipo de letra elegido en Diseño (para usar en font-family)'],
+  ['hoja', 'Tamaño de hoja elegido en Diseño (para usar en @page size)'],
   ['titulo', 'Título del boletín'],
   ['anio', 'Año lectivo'],
   ['estudiante', 'Nombre completo del estudiante'],
@@ -152,9 +158,9 @@ export function renderTemplate(html, ctx) {
 
 // ---------------- plantillas incluidas ----------------
 const BASE_CSS = `
-@page{size:letter;margin:1.2cm}
+@page{size:{{hoja}};margin:1.2cm}
 *{box-sizing:border-box}
-body{font-family:Arial,Helvetica,sans-serif;color:#151515;margin:0;font-size:12px;line-height:1.4}
+body{font-family:{{fuente}};color:#151515;margin:0;font-size:12px;line-height:1.4}
 img.logo{width:84px;height:84px;object-fit:contain}
 img.photo{width:78px;height:78px;border-radius:50%;object-fit:cover}
 .head{display:flex;align-items:center;gap:16px;margin-bottom:12px}
@@ -297,13 +303,15 @@ function sanitize(doc) {
 
 const TOOLBAR = `<div class="noprint" style="position:sticky;top:0;z-index:9;background:#111;color:#fff;padding:10px 14px;display:flex;gap:12px;align-items:center;font:14px system-ui,sans-serif"><button onclick="window.print()" style="font:600 15px system-ui;padding:10px 16px;border:0;border-radius:8px;background:#fff;color:#111;cursor:pointer">Imprimir / Guardar PDF</button><span style="opacity:.8">En el celular elige “Guardar como PDF” en el diálogo de impresión.</span></div>`;
 
-export function composeDocument(htmls, { preview = false, toolbar = false } = {}) {
+export function composeDocument(htmls, { preview = false, toolbar = false, design = null } = {}) {
   const docs = htmls.map((h) => new DOMParser().parseFromString(h.replace(/<!--[\s\S]*?-->/g, ''), 'text/html'));
   docs.forEach(sanitize);
   const head = docs[0].head.innerHTML;
   const sections = docs.map((d) => `<section class="boletin-page">${d.body.innerHTML}</section>`).join('');
-  const extra = `<style>.boletin-page{break-after:page;page-break-after:always}.boletin-page:last-child{break-after:auto;page-break-after:auto}${
-    preview ? 'html{background:#fff}body{padding:1.2cm}' : '@media screen{body{max-width:816px;margin:0 auto;padding:1.2cm}}'
+  const pageCss = design ? `@page{size:${design.pageDef.css};margin:1.2cm}` : '';
+  const maxW = design ? design.pageDef.w : 816;
+  const extra = `<style>${pageCss}.boletin-page{break-after:page;page-break-after:always}.boletin-page:last-child{break-after:auto;page-break-after:auto}${
+    preview ? 'html{background:#fff}body{padding:1.2cm}' : `@media screen{body{max-width:${maxW}px;margin:0 auto;padding:1.2cm}}`
   }@media print{.noprint{display:none!important}body{padding:0!important;max-width:none!important}}</style>`;
   return `<!DOCTYPE html><html lang="es"><head>${head}${extra}</head><body>${toolbar ? TOOLBAR : ''}${sections}</body></html>`;
 }

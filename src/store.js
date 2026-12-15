@@ -23,6 +23,7 @@ export const defaultState = () => ({
     firmaIzq: 'Director(a) de grupo',
     firmaDer: 'Rector(a)',
   },
+  design: { font: 'sans', page: 'letter', color: '' },
   scale: makeScale('co5'),
   periods: ['Periodo 1', 'Periodo 2', 'Periodo 3', 'Periodo 4'],
   groups: [], // {id,name,jornada,teacher}
@@ -52,6 +53,7 @@ export function mergeState(def, parsed) {
     ...parsed,
     school: { ...def.school, ...(parsed.school || {}) },
     scale: { ...def.scale, ...(parsed.scale || {}) },
+    design: { ...def.design, ...(parsed.design || {}) },
     ui: { ...def.ui, ...(parsed.ui || {}) },
   };
 }
