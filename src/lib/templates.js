@@ -1,6 +1,7 @@
 import { fmt, levelOf, levelClass, ranges } from './scale';
 import { gkey, nkey, studentAvg, ranking, fullName } from '../store';
-import { getDesign } from './design';
+import { getDesign, mapFont, FONTS } from './design';
+import { isDocx, readModel, expandBlocks } from './docx';
 
 export const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -286,7 +287,89 @@ export const BUILTIN_TEMPLATES = [
 export const allTemplates = (state) => [...BUILTIN_TEMPLATES, ...(state.templates || [])];
 export const currentTemplate = (state) => allTemplates(state).find((t) => t.id === state.templateId) || BUILTIN_TEMPLATES[0];
 
+export function plainValues(state, student, p) {
+  const sch = state.school;
+  const sc = state.scale;
+  const group = state.groups.find((g) => g.id === student.groupId) || {};
+  const avg = studentAvg(state, student.id, student.groupId, p);
+  const rk = ranking(state, student.groupId, p);
+  const note = state.notes[nkey(student.id, p)] || {};
+  const design = getDesign(state);
+  return {
+    colegio: sch.name, info_lines: String(sch.info || '').split('\n').map((x) => x.trim()).filter(Boolean), titulo: sch.titulo, anio: sch.anio,
+    estudiante: fullName(student), nombres: student.first, apellidos: student.last, documento: student.doc || '',
+    grado: group.name || '', jornada: group.jornada || '', docente: group.teacher || '', rector: sch.rector || '',
+    periodo: state.periods[p] || `Periodo ${p + 1}`, promedio: avg === null ? '—' : fmt(sc, avg), desempeno_general: avg === null ? '' : levelOf(sc, avg),
+    puesto: rk.map[student.id] ? String(rk.map[student.id]) : '—', total_estudiantes: String(rk.total),
+    fallas: note.fallas || '0', observacion: note.obs || '',
+    fecha: new Date().toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' }),
+    firma_izq: sch.firmaIzq, firma_der: sch.firmaDer, color: design.color, fuente: design.fontDef.css, hoja: design.pageDef.css,
+  };
+}
+
+// Diseño efectivo: las plantillas de Word traen su propia hoja y márgenes
+export function designFor(state, template) {
+  const base = getDesign(state);
+  if (!isDocx(template)) return base;
+  const m = readModel(template);
+  const pg = m.page;
+  const k = 96 / 72;
+  return {
+    ...base,
+    fontDef: FONTS[mapFont(m.font)],
+    pageDef: { label: 'Del Word', css: `${pg.w}pt ${pg.h}pt`, w: Math.round(pg.w * k), h: Math.round(pg.h * k), pt: [pg.w, pg.h], margin: `${pg.mt}pt ${pg.mr}pt ${pg.mb}pt ${pg.ml}pt` },
+  };
+}
+
+const DX_CSS = `.dx{width:100%;border-collapse:collapse;table-layout:fixed}.dx>tbody>tr>td{border:0;padding:2pt 4pt;vertical-align:top}.dx.b>tbody>tr>td{border:1px solid #444}.dxp{margin:0;line-height:1.15;overflow-wrap:anywhere}`;
+
+function dxRun(r, ctx, state, student) {
+  if (r.br) return '<br>';
+  if (r.img) return `<img src="${r.img}" alt="" style="width:${r.w}pt;height:${r.h}pt;vertical-align:middle">`;
+  if (r.ref === 'logo') return state.school.logo ? `<img src="${state.school.logo}" alt="" style="width:${r.w}pt;height:${r.h}pt;object-fit:contain;vertical-align:middle">` : '';
+  if (r.ref === 'foto') return student.photo ? `<img src="${student.photo}" alt="" style="width:${r.w}pt;height:${r.h}pt;border-radius:50%;object-fit:cover;vertical-align:middle">` : '';
+  const st = [];
+  if (r.b) st.push('font-weight:bold');
+  if (r.i) st.push('font-style:italic');
+  if (r.u) st.push('text-decoration:underline');
+  if (r.sz) st.push(`font-size:${r.sz}pt`);
+  if (r.color) st.push(`color:${r.color}`);
+  if (r.font) st.push(`font-family:${FONTS[mapFont(r.font)].css}`);
+  if (r.caps) st.push('text-transform:uppercase');
+  return `<span style="${st.join(';')}">${esc(r.text)}</span>`;
+}
+
+function dxBlock(b, model, ctx, state, student) {
+  if (b.t === 'p') {
+    const inner = b.runs.map((r) => dxRun(r, ctx, state, student)).join('');
+    const size = b.size || model.size || 11;
+    const st = `text-align:${b.align};margin:${b.before || 0}pt 0 ${b.after || 0}pt ${b.ind || 0}pt;font-size:${size}pt`;
+    return `<p class="dxp" style="${st}">${b.list ? '• ' : ''}${inner || '&nbsp;'}</p>`;
+  }
+  if (b.t === 'table') {
+    const total = b.widths.reduce((a, x) => a + x, 0) || 1;
+    const cols = b.widths.length ? `<colgroup>${b.widths.map((w) => `<col style="width:${((w / total) * 100).toFixed(2)}%">`).join('')}</colgroup>` : '';
+    const rows = b.rows.map((r) => `<tr>${r.cells.filter((c) => !c.skip).map((c) => `<td${c.colSpan > 1 ? ` colspan="${c.colSpan}"` : ''}${c.rowSpan > 1 ? ` rowspan="${c.rowSpan}"` : ''}${c.fill ? ` style="background:${c.fill}"` : ''}>${c.blocks.map((x) => dxBlock(x, model, ctx, state, student)).join('')}</td>`).join('')}</tr>`).join('');
+    return `<table class="dx${b.borders ? ' b' : ''}">${cols}<tbody>${rows}</tbody></table>`;
+  }
+  if (b.t === 'tabla_notas') return ctx.tabla_notas;
+  if (b.t === 'escala') return ctx.escala;
+  if (b.t === 'firmas') return ctx.firmas;
+  if (b.t === 'observacion_bloque') return ctx.observacion_bloque;
+  return '';
+}
+
+function docxToHtml(state, student, p, template) {
+  const model = readModel(template);
+  const blocks = expandBlocks(model.blocks, plainValues(state, student, p));
+  const ctx = buildContext(state, student, p, template.tableStyle);
+  const css = renderTemplate(BASE_CSS, ctx) + DX_CSS;
+  const font = FONTS[mapFont(model.font)].css;
+  return `<!DOCTYPE html>\n<html lang="es"><head><meta charset="utf-8"><title>${ctx.estudiante} · ${ctx.periodo}</title><style>${css}body{font-family:${font};font-size:${model.size || 11}pt}</style></head><body>\n${blocks.map((b) => dxBlock(b, model, ctx, state, student)).join('')}\n</body></html>`;
+}
+
 export function renderBulletin(state, student, p, template) {
+  if (isDocx(template)) return docxToHtml(state, student, p, template);
   const ctx = buildContext(state, student, p, template.tableStyle);
   return renderTemplate(template.html, ctx);
 }
@@ -308,10 +391,11 @@ export function composeDocument(htmls, { preview = false, toolbar = false, desig
   docs.forEach(sanitize);
   const head = docs[0].head.innerHTML;
   const sections = docs.map((d) => `<section class="boletin-page">${d.body.innerHTML}</section>`).join('');
-  const pageCss = design ? `@page{size:${design.pageDef.css};margin:1.2cm}` : '';
+  const mg = (design && design.pageDef.margin) || '1.2cm';
+  const pageCss = design ? `@page{size:${design.pageDef.css};margin:${mg}}` : '';
   const maxW = design ? design.pageDef.w : 816;
-  const extra = `<style>${pageCss}.boletin-page{break-after:page;page-break-after:always}.boletin-page:last-child{break-after:auto;page-break-after:auto}${
-    preview ? 'html{background:#fff}body{padding:1.2cm}' : `@media screen{body{max-width:${maxW}px;margin:0 auto;padding:1.2cm}}`
+  const extra = `<style>*{-webkit-print-color-adjust:exact;print-color-adjust:exact}${pageCss}.boletin-page{break-after:page;page-break-after:always}.boletin-page:last-child{break-after:auto;page-break-after:auto}${
+    preview ? `html{background:#fff}body{padding:${mg}}` : `@media screen{body{max-width:${maxW}px;margin:0 auto;padding:${mg}}}`
   }@media print{.noprint{display:none!important}body{padding:0!important;max-width:none!important}}</style>`;
   return `<!DOCTYPE html><html lang="es"><head>${head}${extra}</head><body>${toolbar ? TOOLBAR : ''}${sections}</body></html>`;
 }

@@ -99,7 +99,7 @@ export default function Settings() {
         </Field>
         <div className="two">
           <Field label="Año lectivo"><input value={sch.anio} onChange={setSchool('anio')} inputMode="numeric" /></Field>
-          <Field label="Color del colegio"><input type="color" value={sch.color} onChange={setSchool('color')} className="color" /></Field>
+          <Field label="Color de los boletines" hint="Solo cambia el color de los boletines, no el de la app."><input type="color" value={sch.color} onChange={setSchool('color')} className="color" /></Field>
         </div>
         <Field label="Título del boletín"><input value={sch.titulo} onChange={setSchool('titulo')} /></Field>
         <Field label="Nombre del rector(a)" hint="Aparece bajo la firma."><input value={sch.rector} onChange={setSchool('rector')} /></Field>

@@ -2,11 +2,12 @@
 // Cada plantilla integrada tiene su maquetación; el diseño (fuente, color, hoja) viene de getDesign().
 import { gkey, nkey, studentAvg, ranking, fullName } from '../store';
 import { fmt, levelOf, levelClass, ranges } from './scale';
-import { compList } from './templates';
-import { getDesign } from './design';
+import { compList, plainValues, designFor } from './templates';
+import { mapFont } from './design';
+import { isDocx, readModel, expandBlocks } from './docx';
 
 export const PDF_TEMPLATES = ['clasico', 'colombia', 'moderno', 'descriptivo'];
-export const canPdf = (tpl) => Boolean(tpl && tpl.builtin && PDF_TEMPLATES.includes(tpl.id));
+export const canPdf = (tpl) => Boolean(tpl && ((tpl.builtin && PDF_TEMPLATES.includes(tpl.id)) || isDocx(tpl)));
 
 const LV_COLOR = { sup: '#146c34', alt: '#1a4f9c', bas: '#8a5a00', baj: '#a3201a' };
 const GRID = '#bdbdbd';
@@ -266,7 +267,7 @@ function readableInk(hex) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? '#111111' : '#ffffff';
 }
 
-async function studentContent(state, student, p, tplId, design, logo) {
+async function studentCtx(state, student, p, design, logo) {
   const sc = state.scale;
   const group = state.groups.find((g) => g.id === student.groupId) || {};
   const subs = state.subjects.filter((x) => x.groupId === student.groupId);
@@ -277,7 +278,7 @@ async function studentContent(state, student, p, tplId, design, logo) {
   const avg = studentAvg(state, student.id, student.groupId, p);
   const rk = ranking(state, student.groupId, p);
   const photo = student.photo ? await toPng(student.photo, { circle: true, size: 200 }) : null;
-  const c = {
+  return {
     state, school: state.school, student, group, rows, logo, photo,
     note: state.notes[nkey(student.id, p)] || {},
     periodName: state.periods[p] || `Periodo ${p + 1}`,
@@ -286,7 +287,101 @@ async function studentContent(state, student, p, tplId, design, logo) {
     puesto: rk.map[student.id] ? String(rk.map[student.id]) : '—',
     rk, color: design.color, ink: readableInk(design.color),
   };
-  return (LAYOUTS[tplId] || LAYOUTS.clasico)(c).filter(Boolean);
+}
+
+// ---------- plantillas de Word ----------
+const PDF_FONT = { sans: 'Helvetica', serif: 'Times', mono: 'Courier' };
+const pdfFont = (name) => PDF_FONT[mapFont(name)];
+
+function dxFonts(blocks, set) {
+  blocks.forEach((b) => {
+    if (b.t === 'p') b.runs.forEach((r) => r.font && set.add(pdfFont(r.font)));
+    else if (b.t === 'table') b.rows.forEach((r) => r.cells.forEach((c) => dxFonts(c.blocks || [], set)));
+  });
+}
+function dxImages(blocks, list) {
+  blocks.forEach((b) => {
+    if (b.t === 'p') b.runs.forEach((r) => r.img && list.push(r.img));
+    else if (b.t === 'table') b.rows.forEach((r) => r.cells.forEach((c) => dxImages(c.blocks || [], list)));
+  });
+}
+
+function dxParagraph(b, c, imgs, model) {
+  const size = b.size || model.size || 11;
+  const textRuns = [];
+  const pics = [];
+  b.runs.forEach((r) => {
+    if (r.br) textRuns.push({ text: '\n' });
+    else if (r.img) { const im = imgs[r.img]; if (im) pics.push({ image: im.url, width: r.w, height: r.h }); }
+    else if (r.ref) {
+      const im = r.ref === 'logo' ? c.logo : c.photo;
+      if (im) pics.push({ image: im.url, ...fit(im, r.w) });
+    } else {
+      const o = { text: r.caps ? r.text.toUpperCase() : r.text };
+      if (r.b) o.bold = true;
+      if (r.i) o.italics = true;
+      if (r.u) o.decoration = 'underline';
+      if (r.sz) o.fontSize = r.sz;
+      if (r.color) o.color = r.color;
+      if (r.font) o.font = pdfFont(r.font);
+      textRuns.push(o);
+    }
+  });
+  const hasText = textRuns.some((r) => String(r.text).trim());
+  const margin = [b.ind || 0, b.before || 0, 0, b.after || 0];
+  const text = { text: [...(b.list ? [{ text: '• ' }] : []), ...textRuns], alignment: b.align, fontSize: size, lineHeight: 1.1, margin };
+  if (!pics.length) return hasText ? text : { text: ' ', fontSize: size, margin };
+  if (!hasText) return pics.length === 1 ? { ...pics[0], alignment: b.align, margin } : { columns: pics.map((x) => ({ ...x, width: x.width })), columnGap: 6, margin };
+  if (pics.length === 1) return { columns: [{ ...pics[0], width: pics[0].width }, { ...text, width: '*', margin: [0, 2, 0, 0] }], columnGap: 8, margin: [b.ind || 0, b.before || 0, 0, b.after || 0] };
+  return { stack: [...pics.map((x) => ({ ...x, alignment: b.align })), text] };
+}
+
+function dxBlocks(blocks, c, imgs, model, avail) {
+  return blocks.map((b) => {
+    if (b.t === 'p') return dxParagraph(b, c, imgs, model);
+    if (b.t === 'tabla_notas') return { ...notesTable(c, c.tableStyle, '#f0f0f0', '#151515'), fontSize: 9, margin: [0, 8, 0, 8] };
+    if (b.t === 'escala') return { ...scaleBox(c), fontSize: 9 };
+    if (b.t === 'firmas') return { ...signatures(c), fontSize: 9 };
+    if (b.t === 'observacion_bloque') { const o = obsBox(c); return o ? { ...o, fontSize: 9 } : null; }
+    if (b.t === 'table') {
+      const total = b.widths.reduce((a, x) => a + x, 0);
+      const ncols = Math.max(1, ...b.rows.map((r) => r.cells.reduce((a, x) => a + x.colSpan, 0)));
+      const net = avail - ncols * 8 - 2; // el relleno de cada celda se suma al ancho de la columna
+      const widths = b.widths.length === ncols && total > 0 ? b.widths.map((w) => Math.max(8, (w / total) * net)) : Array(ncols).fill('*');
+      const body = b.rows.map((r) => {
+        const row = [];
+        r.cells.forEach((cell) => {
+          if (cell.skip) { for (let k = 0; k < cell.colSpan; k++) row.push({}); return; }
+          const inner = dxBlocks(cell.blocks, c, imgs, model, avail / ncols).filter(Boolean);
+          const node = { stack: inner.length ? inner : [{ text: ' ' }] };
+          if (cell.colSpan > 1) node.colSpan = cell.colSpan;
+          if (cell.rowSpan > 1) node.rowSpan = cell.rowSpan;
+          if (cell.fill) node.fillColor = cell.fill;
+          row.push(node);
+          for (let k = 1; k < cell.colSpan; k++) row.push({});
+        });
+        while (row.length < ncols) row.push({});
+        return row;
+      });
+      return {
+        table: { widths, body, dontBreakRows: true },
+        layout: { hLineWidth: () => (b.borders ? 0.7 : 0), vLineWidth: () => (b.borders ? 0.7 : 0), hLineColor: () => '#444', vLineColor: () => '#444', paddingLeft: () => 4, paddingRight: () => 4, paddingTop: () => 2, paddingBottom: () => 2 },
+      };
+    }
+    return null;
+  }).filter(Boolean);
+}
+
+async function studentContent(state, student, p, tpl, design, logo, imgs) {
+  const c = await studentCtx(state, student, p, design, logo);
+  if (isDocx(tpl)) {
+    const model = readModel(tpl);
+    c.tableStyle = tpl.tableStyle || 'clasico';
+    const blocks = expandBlocks(model.blocks, plainValues(state, student, p));
+    const avail = model.page.w - model.page.ml - model.page.mr;
+    return dxBlocks(blocks, c, imgs, model, avail);
+  }
+  return (LAYOUTS[tpl.id] || LAYOUTS.clasico)(c).filter(Boolean);
 }
 
 let libPromise;
@@ -324,21 +419,32 @@ async function ensureFont(pm, family) {
 
 // Devuelve el PDF como Blob. students: lista de estudiantes (uno por página o más si no caben).
 export async function buildPdf(state, students, p, template) {
-  const design = getDesign(state);
+  const design = designFor(state, template);
+  const docx = isDocx(template);
+  const model = docx ? readModel(template) : null;
   const pm = await lib();
-  await ensureFont(pm, design.fontDef.pdf);
+  const fonts = new Set([design.fontDef.pdf]);
+  const imgs = {};
+  if (docx) {
+    dxFonts(model.blocks, fonts);
+    const list = [];
+    dxImages(model.blocks, list);
+    for (const u of [...new Set(list)]) { const im = await toPng(u, { size: 600 }); if (im) imgs[u] = im; }
+  }
+  await Promise.all([...fonts].map((f) => ensureFont(pm, f)));
   const logo = state.school.logo ? await toPng(state.school.logo, { size: 400 }) : null;
   const content = [];
   for (let i = 0; i < students.length; i++) {
-    const part = await studentContent(state, students[i], p, template.id, design, logo);
-    if (i > 0) part[0] = { ...part[0], pageBreak: 'before' };
+    const part = await studentContent(state, students[i], p, template, design, logo, imgs);
+    if (i > 0 && part.length) part[0] = { ...part[0], pageBreak: 'before' };
     content.push(...part);
   }
+  const pg = docx ? model.page : null;
   const doc = {
     info: { title: `Boletín · ${state.school.name}`, author: state.school.name },
     pageSize: { width: design.pageDef.pt[0], height: design.pageDef.pt[1] },
-    pageMargins: [34, 34, 34, 34],
-    defaultStyle: { font: design.fontDef.pdf, fontSize: 9, lineHeight: 1.15, color: '#151515' },
+    pageMargins: pg ? [pg.ml, pg.mt, pg.mr, pg.mb] : [34, 34, 34, 34],
+    defaultStyle: { font: design.fontDef.pdf, fontSize: docx ? model.size || 11 : 9, lineHeight: docx ? 1.1 : 1.15, color: '#151515' },
     content,
   };
   return new Promise((resolve, reject) => {

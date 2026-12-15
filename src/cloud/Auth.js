@@ -194,7 +194,7 @@ export function SchoolGate({ session, onOpen, onSignOut, hasLocalData }) {
         </Field>
         <div className="two">
           <Field label="Rector(a)"><input value={rector} onChange={(e) => setRector(e.target.value)} placeholder="Nombre completo" /></Field>
-          <Field label="Color del colegio"><input type="color" className="color" value={color} onChange={(e) => setColor(e.target.value)} /></Field>
+          <Field label="Color de los boletines"><input type="color" className="color" value={color} onChange={(e) => setColor(e.target.value)} /></Field>
         </div>
         {hasLocalData && (
           <label className="check"><input type="checkbox" checked={importLocal} onChange={(e) => setImportLocal(e.target.checked)} /> Importar los datos que ya tengo guardados en este dispositivo</label>

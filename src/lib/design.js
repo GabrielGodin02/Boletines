@@ -23,3 +23,11 @@ export function getDesign(state) {
   const color = HEX.test(d.color) ? d.color : HEX.test(state.school.color) ? state.school.color : '#0f766e';
   return { font, page, color, fontDef: FONTS[font], pageDef: PAGES[page] };
 }
+
+// Tipo de letra de un Word -> una de las tres familias que soporta el PDF
+export function mapFont(name) {
+  const n = String(name || '').toLowerCase();
+  if (/courier|consolas|mono|typewriter/.test(n)) return 'mono';
+  if (/times|georgia|garamond|cambria|palatino|book|century|serif/.test(n) && !/sans/.test(n)) return 'serif';
+  return 'sans';
+}

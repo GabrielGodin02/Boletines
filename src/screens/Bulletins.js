@@ -2,11 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore, activeGroup, sortStudents, listName, nkey, uid } from '../store';
 import {
   allTemplates, currentTemplate, renderBulletin, composeDocument, openForPrint, TABLE_STYLES,
-  PLACEHOLDERS, SAMPLE_TEMPLATE_FILE, BUILTIN_TEMPLATES,
+  PLACEHOLDERS, SAMPLE_TEMPLATE_FILE, BUILTIN_TEMPLATES, designFor,
 } from '../lib/templates';
 import { downloadFile, readText, safeName } from '../lib/images';
 import { FONTS, PAGES, getDesign } from '../lib/design';
 import { buildPdf, savePdf, canPdf } from '../lib/pdf';
+import { isDocx, readModel, parseDocx, modelToHtmlField, usesNotes } from '../lib/docx';
 import { useCloud } from '../cloud/CloudApp';
 import { Empty, Field, Sheet, IconChevronL, IconChevronR, IconPrint, IconDownload, IconUpload, IconCopy, IconEdit, IconCheck, useUI } from '../ui';
 
@@ -47,6 +48,20 @@ function Preview({ html, pageW, pageH }) {
   );
 }
 
+function CopyMarker({ k, d }) {
+  const { toast } = useUI();
+  const text = `{{${k}}}`;
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); toast(`Copiado ${text}. Pégalo en tu Word.`); } catch (e) { toast(`Escribe ${text} en tu Word`); }
+  };
+  return (
+    <li>
+      <button className="marker" onClick={copy} title="Copiar"><code>{text}</code><IconCopy size={14} /></button>
+      <span className="muted">{d}</span>
+    </li>
+  );
+}
+
 function TemplateSheet({ onClose }) {
   const { state, update } = useStore();
   const cloud = useCloud();
@@ -55,8 +70,12 @@ function TemplateSheet({ onClose }) {
   const list = allTemplates(state);
   const cur = currentTemplate(state);
   const [editId, setEditId] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [copyFrom, setCopyFrom] = useState('clasico');
   const editing = state.templates.find((t) => t.id === editId);
   const fileRef = useRef(null);
+  const wordRef = useRef(null);
+  const replaceRef = useRef(null);
 
   const choose = (id) => update((s) => ({ ...s, templateId: id }));
   const duplicate = (t) => {
@@ -77,6 +96,33 @@ function TemplateSheet({ onClose }) {
       toast('Plantilla cargada');
     } catch (err) { toast(err.message); }
   };
+  const uploadWord = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!/\.docx$/i.test(file.name)) return toast('Sube un archivo de Word guardado como .docx. Si es .doc, ábrelo en Word y guárdalo como .docx.');
+    setBusy(true);
+    try {
+      const model = await parseDocx(file);
+      const id = uid();
+      update((s) => ({ ...s, templates: [...s.templates, { id, name: file.name.replace(/\.docx$/i, ''), tableStyle: 'colombia', html: modelToHtmlField(model) }], templateId: id }));
+      setEditId(id);
+      toast(usesNotes(model) ? 'Plantilla de Word cargada' : 'Cargada, pero falta el marcador {{tabla_notas}}');
+    } catch (err) { toast(err.message || 'No se pudo leer el Word'); }
+    setBusy(false);
+  };
+  const replaceWord = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    setBusy(true);
+    try {
+      const model = await parseDocx(file);
+      update((s) => ({ ...s, templates: s.templates.map((t) => (t.id === editId ? { ...t, html: modelToHtmlField(model) } : t)) }));
+      toast('Archivo actualizado');
+    } catch (err) { toast(err.message || 'No se pudo leer el Word'); }
+    setBusy(false);
+  };
   const patch = (k, v) => update((s) => ({ ...s, templates: s.templates.map((t) => (t.id === editId ? { ...t, [k]: v } : t)) }));
   const remove = async () => {
     if (!(await confirm({ title: 'Eliminar plantilla', body: `¿Eliminar “${editing.name}”?`, ok: 'Eliminar', danger: true }))) return;
@@ -85,11 +131,12 @@ function TemplateSheet({ onClose }) {
   };
 
   if (editing) {
-    const usesTable = /\{\{\s*tabla_notas\s*\}\}/.test(editing.html);
+    const word = isDocx(editing);
+    const usesTable = word ? usesNotes(readModel(editing)) : /\{\{\s*tabla_notas\s*\}\}/.test(editing.html);
     return (
       <Sheet
         wide
-        title="Editar plantilla"
+        title={word ? 'Plantilla de Word' : 'Editar plantilla'}
         onClose={() => setEditId(null)}
         footer={<><button className="btn danger ghost" onClick={remove}>Eliminar</button><button className="btn primary" onClick={() => setEditId(null)}>Listo</button></>}
       >
@@ -99,16 +146,20 @@ function TemplateSheet({ onClose }) {
             {Object.entries(TABLE_STYLES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
           </select>
         </Field>
-        <Field label="Diseño (HTML y CSS)" hint="Cambia textos, colores y orden. Los marcadores {{así}} se reemplazan con los datos de cada estudiante.">
-          <textarea className="code" rows={14} spellCheck={false} value={editing.html} onChange={(e) => patch('html', e.target.value)} />
-        </Field>
+        {word ? (
+          <div className="card inner">
+            <b>¿Quieres cambiar el diseño?</b>
+            <p className="muted">Edita tu Word en el computador o el celular y vuelve a subirlo aquí. Se reemplaza el diseño y se conservan los demás datos.</p>
+            <button className="btn" disabled={busy} onClick={() => replaceRef.current.click()}><IconUpload size={18} /> {busy ? 'Leyendo…' : 'Subir el Word corregido'}</button>
+            <input ref={replaceRef} type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden onChange={replaceWord} />
+          </div>
+        ) : (
+          <Field label="Diseño (HTML y CSS)" hint="Cambia textos, colores y orden. Los marcadores {{así}} se reemplazan con los datos de cada estudiante.">
+            <textarea className="code" rows={14} spellCheck={false} value={editing.html} onChange={(e) => patch('html', e.target.value)} />
+          </Field>
+        )}
         {!usesTable && <p className="warn">Esta plantilla no incluye {'{{tabla_notas}}'}, así que no mostrará las notas.</p>}
-        <details className="card inner">
-          <summary><b>Marcadores disponibles</b></summary>
-          <ul className="ph-list">
-            {PLACEHOLDERS.map(([k, d]) => <li key={k}><code>{`{{${k}}}`}</code> <span className="muted">{d}</span></li>)}
-          </ul>
-        </details>
+        <Markers />
       </Sheet>
     );
   }
@@ -118,9 +169,26 @@ function TemplateSheet({ onClose }) {
 
   return (
     <Sheet title="Plantilla y diseño" onClose={onClose} wide>
+      <ul className="tpl-list">
+        {list.map((t) => (
+          <li key={t.id} className={'tpl' + (t.id === cur.id ? ' on' : '')}>
+            <button className="tpl-main" onClick={() => choose(t.id)} aria-pressed={t.id === cur.id}>
+              <span className="tick">{t.id === cur.id && <IconCheck size={18} />}</span>
+              <span className="grow">
+                <b>{t.name}</b>
+                <span className="muted block">{t.desc || (isDocx(t) ? 'Tu plantilla de Word' : 'Plantilla propia (HTML)')}</span>
+              </span>
+            </button>
+            <div className="tpl-actions">
+              {canAdmin && !t.builtin && <button className="btn small" onClick={() => setEditId(t.id)}><IconEdit size={16} /> Editar</button>}
+            </div>
+          </li>
+        ))}
+      </ul>
+
       <div className="card inner">
-        <b>Diseño del boletín</b>
-        <p className="muted">Se aplica a las plantillas incluidas, a la vista previa y al PDF.</p>
+        <b>Diseño de las plantillas incluidas</b>
+        <p className="muted">Se aplica a la vista previa y al PDF. Las plantillas de tu Word conservan su propio diseño.</p>
         <fieldset className="plain" disabled={!canAdmin}>
           <div className="two">
             <Field label="Tipo de letra">
@@ -134,7 +202,7 @@ function TemplateSheet({ onClose }) {
               </select>
             </Field>
           </div>
-          <Field label="Color del boletín" hint="Franjas y encabezados de la tabla.">
+          <Field label="Color del boletín" hint="Franjas y encabezados de la tabla. No cambia el color de la app.">
             <div className="color-row">
               <input type="color" className="color" value={design.color} onChange={(e) => setDesign('color', e.target.value)} />
               <button className="btn small ghost" onClick={() => setDesign('color', '')} disabled={!(state.design && state.design.color)}>Usar el color del colegio</button>
@@ -143,39 +211,52 @@ function TemplateSheet({ onClose }) {
         </fieldset>
         {!canAdmin && <p className="hint">Solo los administradores pueden cambiar el diseño.</p>}
       </div>
-      <ul className="tpl-list">
-        {list.map((t) => (
-          <li key={t.id} className={'tpl' + (t.id === cur.id ? ' on' : '')}>
-            <button className="tpl-main" onClick={() => choose(t.id)} aria-pressed={t.id === cur.id}>
-              <span className="tick">{t.id === cur.id && <IconCheck size={18} />}</span>
-              <span className="grow">
-                <b>{t.name}</b>
-                <span className="muted block">{t.desc || 'Plantilla propia'}</span>
-              </span>
-            </button>
-            <div className="tpl-actions">
-              {canAdmin && (t.builtin ? (
-                <button className="btn small" onClick={() => duplicate(t)}><IconCopy size={16} /> Personalizar</button>
-              ) : (
-                <button className="btn small" onClick={() => setEditId(t.id)}><IconEdit size={16} /> Editar</button>
-              ))}
-            </div>
-          </li>
-        ))}
-      </ul>
 
       {canAdmin ? (
-      <div className="card inner">
-        <b>Usar mi propia plantilla</b>
-        <p className="muted">Sube un archivo .html con el diseño de tu colegio. Donde quieras los datos escribe marcadores como {'{{estudiante}}'} o {'{{tabla_notas}}'}. Descarga el ejemplo para ver todos.</p>
-        <div className="toolbar wrap">
-          <button className="btn" onClick={() => fileRef.current.click()}><IconUpload size={18} /> Subir plantilla</button>
-          <button className="btn" onClick={() => downloadFile('plantilla-ejemplo.html', SAMPLE_TEMPLATE_FILE())}><IconDownload size={18} /> Descargar ejemplo</button>
-          <input ref={fileRef} type="file" accept=".html,.htm,text/html" hidden onChange={upload} />
+        <div className="card inner">
+          <b>Usar el formato que ya tengo en Word</b>
+          <ol className="how">
+            <li>Descarga el Word de ejemplo (o abre el tuyo).</li>
+            <li>Donde quieras un dato, escribe su marcador, por ejemplo <code>{'{{estudiante}}'}</code>. Toca la lista de marcadores para copiarlos.</li>
+            <li>Escribe <code>{'{{tabla_notas}}'}</code> donde quieras la tabla de materias, competencias y notas.</li>
+            <li>Sube el archivo aquí. Listo: cada boletín sale con tu diseño y en PDF.</li>
+          </ol>
+          <div className="toolbar wrap">
+            <button className="btn primary" disabled={busy} onClick={() => wordRef.current.click()}><IconUpload size={18} /> {busy ? 'Leyendo…' : 'Subir mi Word (.docx)'}</button>
+            <a className="btn" href={`${process.env.PUBLIC_URL || '.'}/plantilla-boletin.docx`} download="plantilla-boletin.docx"><IconDownload size={18} /> Word de ejemplo</a>
+            <input ref={wordRef} type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden onChange={uploadWord} />
+          </div>
+          <p className="hint">¿Tu formato está en PDF? Ábrelo con Word (Archivo → Abrir convierte el PDF a Word), guárdalo como .docx y agrégale los marcadores.</p>
+          <Markers />
+          <details className="adv">
+            <summary>Opciones avanzadas (HTML)</summary>
+            <p className="muted">Solo si sabes HTML y CSS. Sube un .html o crea una copia editable de una plantilla incluida.</p>
+            <div className="toolbar wrap">
+              <button className="btn small" onClick={() => fileRef.current.click()}><IconUpload size={16} /> Subir HTML</button>
+              <button className="btn small" onClick={() => downloadFile('plantilla-ejemplo.html', SAMPLE_TEMPLATE_FILE())}><IconDownload size={16} /> HTML de ejemplo</button>
+              <input ref={fileRef} type="file" accept=".html,.htm,text/html" hidden onChange={upload} />
+            </div>
+            <div className="toolbar wrap">
+              <select value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)} aria-label="Plantilla a copiar">
+                {BUILTIN_TEMPLATES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+              <button className="btn small" onClick={() => duplicate(BUILTIN_TEMPLATES.find((t) => t.id === copyFrom))}><IconCopy size={16} /> Crear copia editable</button>
+            </div>
+          </details>
         </div>
-      </div>
       ) : <p className="hint">Solo los administradores del colegio pueden crear o editar plantillas. Tu elección aquí es solo para imprimir en este momento.</p>}
     </Sheet>
+  );
+}
+
+function Markers() {
+  return (
+    <details className="card inner">
+      <summary><b>Lista de marcadores</b> <span className="muted">(toca uno para copiarlo)</span></summary>
+      <ul className="ph-list">
+        {PLACEHOLDERS.map(([k, d]) => <CopyMarker key={k} k={k} d={d} />)}
+      </ul>
+    </details>
   );
 }
 
@@ -190,11 +271,11 @@ export default function Bulletins() {
   const student = studs.find((x) => x.id === sid) || studs[0];
   const tpl = currentTemplate(state);
 
-  const design = getDesign(state);
+  const design = designFor(state, tpl);
   const html = useMemo(
     () => (student ? composeDocument([renderBulletin(state, student, p, tpl)], { preview: true, design }) : ''),
     // eslint-disable-next-line
-    [state, student, p, tpl]
+    [state, student, p, tpl, design.page]
   );
   const [busy, setBusy] = useState(false);
 
@@ -207,17 +288,18 @@ export default function Bulletins() {
   const setNote = (k, v) => update((s) => ({ ...s, notes: { ...s.notes, [nkey(student.id, p)]: { ...(s.notes[nkey(student.id, p)] || {}), [k]: v } } }));
 
   const docFor = (list, opts) => composeDocument(list.map((x) => renderBulletin(state, x, p, tpl)), { ...opts, design });
-  const printOne = () => openForPrint(docFor([student], { toolbar: true }));
+  const printOne = () => { openForPrint(docFor([student], { toolbar: true })); window.dispatchEvent(new Event('guide-bulletin')); };
   const pdfOk = canPdf(tpl);
   const makePdf = async (list, name) => {
     if (!pdfOk) {
-      toast('Esta plantilla es tu propio HTML: en el diálogo de impresión elige “Guardar como PDF”.');
+      toast('Esta plantilla es HTML: en el diálogo de impresión elige “Guardar como PDF”.');
       openForPrint(docFor(list, { toolbar: true }));
       return;
     }
     setBusy(true);
     try {
       savePdf(await buildPdf(state, list, p, tpl), name);
+      window.dispatchEvent(new Event('guide-bulletin'));
     } catch (err) {
       toast('No se pudo crear el PDF. Prueba con Imprimir.');
     }
@@ -241,7 +323,7 @@ export default function Bulletins() {
         <button className="btn small" onClick={() => setTplSheet(true)}>Plantilla y diseño</button>
       </div>
 
-      <Preview key={design.page} html={html} pageW={design.pageDef.w} pageH={design.pageDef.h} />
+      <Preview key={design.page + tpl.id} html={html} pageW={design.pageDef.w} pageH={design.pageDef.h} />
 
       <section className="card">
         <h3 className="h3">Datos de este boletín</h3>
@@ -260,7 +342,7 @@ export default function Bulletins() {
         <button className="btn" onClick={pdfAll} disabled={busy}>PDF de todo el grupo ({studs.length})</button>
         <button className="btn" onClick={printOne}><IconPrint size={18} /> Imprimir</button>
       </div>
-      {!pdfOk && <p className="hint center">Tu plantilla propia (HTML) se guarda como PDF desde el diálogo de impresión.</p>}
+      {!pdfOk && <p className="hint center">Esta plantilla HTML se guarda como PDF desde el diálogo de impresión.</p>}
 
       {tplSheet && <TemplateSheet onClose={() => setTplSheet(false)} />}
     </>

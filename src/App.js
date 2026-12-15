@@ -17,17 +17,6 @@ const TABS = [
   ['colegio', 'Colegio', IconColegio, 'Mi colegio y ajustes'],
 ];
 
-function readableInk(hex) {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
-  if (!m) return '#fff';
-  const n = parseInt(m[1], 16);
-  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
-    v /= 255;
-    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? '#111' : '#fff';
-}
-
 function ContextBar({ showPeriod }) {
   const { state, update } = useStore();
   const g = activeGroup(state);
@@ -90,6 +79,45 @@ function Welcome({ go, onSkip }) {
   );
 }
 
+function useGuideSteps(state) {
+  const named = state.school.name !== 'Nombre de tu institución';
+  const [bulletin, setBulletin] = useState(false);
+  useEffect(() => {
+    const on = () => setBulletin(true);
+    window.addEventListener('guide-bulletin', on);
+    return () => window.removeEventListener('guide-bulletin', on);
+  }, []);
+  return [
+    { id: 'colegio', tab: 'colegio', done: named, title: 'Datos del colegio', todo: 'Pon el nombre, el logo y los datos de tu institución.', go: 'Ir a Colegio' },
+    { id: 'grupo', tab: 'estudiantes', done: state.groups.length > 0, title: 'Crea un grupo', todo: 'Crea tu primer grupo (por ejemplo “Quinto A”).', go: 'Crear grupo' },
+    { id: 'estudiantes', tab: 'estudiantes', done: state.students.length > 0, title: 'Agrega estudiantes', todo: 'Pega la lista del grupo o agrégalos uno por uno.', go: 'Agregar estudiantes' },
+    { id: 'materias', tab: 'materias', done: state.subjects.some((x) => Object.values(x.comp || {}).some((c) => String(c || '').trim())), title: 'Materias y competencias', todo: 'Crea las materias y escribe qué competencias evalúas en cada periodo.', go: 'Ir a Materias' },
+    { id: 'notas', tab: 'notas', done: Object.keys(state.grades).length > 0, title: 'Ingresa las notas', todo: 'Escribe las notas de tus estudiantes.', go: 'Ingresar notas' },
+    { id: 'boletin', tab: 'boletines', done: bulletin, title: 'Genera el boletín', todo: 'Revisa la vista previa y toca “Descargar PDF”.', go: 'Ir a Boletines' },
+  ];
+}
+
+function GuideBar({ steps, tab, go, onSkip }) {
+  const i = steps.findIndex((x) => !x.done);
+  if (i === -1) return null;
+  const cur = steps[i];
+  const here = cur.tab === tab;
+  return (
+    <aside className="guide" aria-label="Guía paso a paso">
+      <div className="guide-top">
+        <span className="guide-n">Paso {i + 1} de {steps.length}</span>
+        <button className="link small" onClick={onSkip}>Omitir guía</button>
+      </div>
+      <div className="guide-dots" aria-hidden="true">
+        {steps.map((x, k) => <span key={x.id} className={x.done ? 'on' : k === i ? 'cur' : ''} />)}
+      </div>
+      <b>{cur.title}</b>
+      <p className="muted">{cur.todo}</p>
+      {!here && <button className="btn primary small" onClick={() => go(cur.tab)}>{cur.go}</button>}
+    </aside>
+  );
+}
+
 const STATUS = { saved: 'Guardado', pending: 'Cambios sin guardar…', saving: 'Guardando…', offline: 'Sin conexión, reintentando…', error: 'No se pudo guardar' };
 
 function Shell() {
@@ -101,17 +129,11 @@ function Shell() {
   const skip = () => { setSkipGuide(true); try { localStorage.setItem(guideKey, '1'); } catch (e) { /* nada */ } };
   const sch = state.school;
 
-  useEffect(() => {
-    const r = document.documentElement.style;
-    r.setProperty('--accent', sch.color);
-    r.setProperty('--accent-ink', readableInk(sch.color));
-    const m = document.querySelector('meta[name="theme-color"]');
-    if (m) m.setAttribute('content', sch.color);
-  }, [sch.color]);
-
   const hasGroups = state.groups.length > 0;
   // La guía solo ocupa la pestaña de inicio (Notas) y se puede omitir; las demás pestañas siempre se pueden abrir
-  const needsWelcome = !hasGroups && tab === 'notas' && !skipGuide;
+  const steps = useGuideSteps(state);
+  const guideOn = !skipGuide && (!cloud || cloud.isAdmin);
+  const needsWelcome = !hasGroups && tab === 'notas' && guideOn;
   const cur = TABS.find((t) => t[0] === tab);
 
   let body;
@@ -133,7 +155,10 @@ function Shell() {
         {cloud && <span className={'sync ' + cloud.status} role="status">{STATUS[cloud.status] || ''}</span>}
       </header>
       {hasGroups && tab !== 'colegio' && <ContextBar showPeriod={tab !== 'estudiantes'} />}
-      <main>{body}</main>
+      <main>
+        {guideOn && !needsWelcome && <GuideBar steps={steps} tab={tab} go={(t) => { setTab(t); window.scrollTo(0, 0); }} onSkip={skip} />}
+        {body}
+      </main>
       <nav className="tabbar" aria-label="Secciones">
         {TABS.map(([id, label, Icon]) => (
           <button key={id} className={'tab' + (tab === id ? ' on' : '')} onClick={() => { setTab(id); window.scrollTo(0, 0); }} aria-current={tab === id ? 'page' : undefined}>
