@@ -1,5 +1,5 @@
 // Service worker sencillo: red primero, y si no hay internet usa lo ya guardado.
-const CACHE = 'boletines-v2';
+const CACHE = 'boletines-v3';
 
 self.addEventListener('install', () => self.skipWaiting());
 

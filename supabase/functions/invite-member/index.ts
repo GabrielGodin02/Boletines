@@ -8,13 +8,18 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-const ALLOWED_ORIGIN = Deno.env.get('ALLOWED_ORIGIN') ?? '';
+// Orígenes permitidos: el sitio de producción + los que se agreguen en el secreto ALLOWED_ORIGIN (separados por coma).
+// Se normalizan (sin barra final) para que "https://sitio.app/" también funcione.
+const DEFAULT_ORIGIN = 'https://boletines-three.vercel.app';
+const norm = (u: string) => u.trim().replace(/\/+$/, '');
+const ORIGINS = [DEFAULT_ORIGIN, ...(Deno.env.get('ALLOWED_ORIGIN') ?? '').split(',')].map(norm).filter(Boolean);
+const ALLOWED_ORIGIN = ORIGINS.find((o) => o !== DEFAULT_ORIGIN) ?? DEFAULT_ORIGIN; // a dónde vuelve el enlace de la invitación
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const cors = (origin: string | null) => ({
-  'Access-Control-Allow-Origin': origin && origin === ALLOWED_ORIGIN ? origin : 'null',
-  'Access-Control-Allow-Headers': 'authorization, content-type, apikey',
+  'Access-Control-Allow-Origin': origin && ORIGINS.includes(norm(origin)) ? origin : 'null',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Vary': 'Origin',
 });
@@ -70,7 +75,13 @@ Deno.serve(async (req) => {
     const { data: list } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
     userId = list?.users.find((x) => x.email?.toLowerCase() === email)?.id;
   }
-  if (!userId) return json({ error: 'No se pudo invitar' }, 400, origin);
+  if (!userId) {
+    const m = String(invited.error?.message ?? '');
+    const msg = /rate limit/i.test(m)
+      ? 'Se enviaron muchos correos seguidos. Espera un rato e inténtalo de nuevo (o configura un SMTP propio en Supabase).'
+      : 'No se pudo invitar. Revisa que el correo esté bien escrito.';
+    return json({ error: msg }, 400, origin);
+  }
 
   const { error: merr } = await admin
     .from('school_members')

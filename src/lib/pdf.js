@@ -7,7 +7,9 @@ import { mapFont } from './design';
 import { isDocx, readModel, expandBlocks } from './docx';
 
 export const PDF_TEMPLATES = ['clasico', 'colombia', 'moderno', 'descriptivo'];
-export const canPdf = (tpl) => Boolean(tpl && ((tpl.builtin && PDF_TEMPLATES.includes(tpl.id)) || isDocx(tpl)));
+// Plantillas integradas y de Word: PDF fiel. Plantillas HTML propias: se usa el diseño integrado más parecido (según el estilo de tabla).
+export const canPdf = () => true;
+export const pdfIsExact = (tpl) => Boolean(tpl && ((tpl.builtin && PDF_TEMPLATES.includes(tpl.id)) || isDocx(tpl)));
 
 const LV_COLOR = { sup: '#146c34', alt: '#1a4f9c', bas: '#8a5a00', baj: '#a3201a' };
 const GRID = '#bdbdbd';
@@ -381,7 +383,8 @@ async function studentContent(state, student, p, tpl, design, logo, imgs) {
     const avail = model.page.w - model.page.ml - model.page.mr;
     return dxBlocks(blocks, c, imgs, model, avail);
   }
-  return (LAYOUTS[tpl.id] || LAYOUTS.clasico)(c).filter(Boolean);
+  const key = tpl.builtin ? tpl.id : { colombia: 'colombia', descriptivo: 'descriptivo' }[tpl.tableStyle] || 'clasico';
+  return (LAYOUTS[key] || LAYOUTS.clasico)(c).filter(Boolean);
 }
 
 let libPromise;
