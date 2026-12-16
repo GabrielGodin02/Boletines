@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { useStore, defaultState, demoState, mergeState } from '../store';
 import { SCALE_PRESETS, makeScale, ranges } from '../lib/scale';
 import { resizeImage, readText, downloadFile } from '../lib/images';
@@ -61,6 +61,36 @@ export default function Settings() {
     update((s) => demoState(s));
     toast('Datos de ejemplo cargados');
   };
+  const [delText, setDelText] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const isOwner = !!cloud && cloud.role === 'owner';
+  const deleteSchool = async () => {
+    if (!cloud || deleting) return;
+    if (delText.trim() !== cloud.schoolName.trim()) { toast('Escribe el nombre exacto del colegio'); return; }
+    if (!(await confirm({ title: 'Eliminar colegio', body: 'Se borrarán para siempre el colegio, grupos, estudiantes, notas, plantillas, logo y fotos, y todos los docentes perderán el acceso. No se puede deshacer.', ok: 'Eliminar definitivamente', danger: true }))) return;
+    setDeleting(true);
+    try {
+      const bucket = cloud.sb.storage.from('school-assets');
+      const walk = async (prefix) => {
+        const { data } = await bucket.list(prefix, { limit: 1000 });
+        const files = [];
+        for (const it of data || []) {
+          if (it.id) files.push(prefix + '/' + it.name);
+          else files.push(...(await walk(prefix + '/' + it.name)));
+        }
+        return files;
+      };
+      const files = await walk(cloud.schoolId);
+      for (let i = 0; i < files.length; i += 100) await bucket.remove(files.slice(i, i + 100));
+      const { error } = await cloud.sb.rpc('delete_school', { p_school: cloud.schoolId });
+      if (error) throw error;
+      toast('Colegio eliminado');
+      cloud.onSwitch();
+    } catch (err) {
+      setDeleting(false);
+      toast('No se pudo eliminar: ' + (err.message || 'error'));
+    }
+  };
   const wipe = async () => {
     if (!(await confirm({ title: 'Borrar todo', body: 'Se eliminarán colegio, grupos, estudiantes, notas y plantillas propias de este dispositivo. Descarga una copia antes si la necesitas.', ok: 'Borrar todo', danger: true }))) return;
     replace(defaultState());
@@ -78,6 +108,18 @@ export default function Settings() {
             <button className="btn small" onClick={cloud.onSwitch}>Cambiar de colegio</button>
             <button className="btn small danger ghost" onClick={cloud.signOut}>Cerrar sesión</button>
           </div>
+        </section>
+      )}
+      {isOwner && (
+        <section className="card">
+          <h2 className="h2" style={{ color: 'var(--danger, #b3261e)' }}>Zona de peligro</h2>
+          <p className="muted">Eliminar el colegio borra todo: grupos, estudiantes, notas, plantillas, logo y el acceso de los docentes. Solo el propietario puede hacerlo y no se puede deshacer.</p>
+          <Field label={`Para confirmar escribe: ${cloud.schoolName}`}>
+            <input value={delText} onChange={(e) => setDelText(e.target.value)} autoComplete="off" />
+          </Field>
+          <button className="btn danger" disabled={deleting || delText.trim() !== cloud.schoolName.trim()} onClick={deleteSchool}>
+            {deleting ? 'Eliminando…' : 'Eliminar colegio completo'}
+          </button>
         </section>
       )}
       {!canAdmin && <p className="hint" style={{ marginBottom: 12 }}>Solo los administradores pueden cambiar los datos del colegio.</p>}
