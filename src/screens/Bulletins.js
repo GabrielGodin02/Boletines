@@ -6,7 +6,7 @@ import {
 } from '../lib/templates';
 import { downloadFile, readText, safeName } from '../lib/images';
 import { FONTS, PAGES, getDesign } from '../lib/design';
-import { buildPdf, savePdf, pdfIsExact } from '../lib/pdf';
+import { buildPdf, savePdf } from '../lib/pdf';
 import { isDocx, readModel, parseDocx, modelToHtmlField, usesNotes } from '../lib/docx';
 import { useCloud } from '../cloud/CloudApp';
 import { Empty, Field, Sheet, IconChevronL, IconChevronR, IconPrint, IconDownload, IconUpload, IconCopy, IconEdit, IconCheck, useUI } from '../ui';
@@ -289,13 +289,12 @@ export default function Bulletins() {
 
   const docFor = (list, opts) => composeDocument(list.map((x) => renderBulletin(state, x, p, tpl)), { ...opts, design });
   const printOne = () => { openForPrint(docFor([student], { toolbar: true })); window.dispatchEvent(new Event('guide-bulletin')); };
-  const exact = pdfIsExact(tpl);
   const makePdf = async (list, name) => {
     setBusy(true);
     try {
       savePdf(await buildPdf(state, list, p, tpl), name);
       window.dispatchEvent(new Event('guide-bulletin'));
-      toast(exact ? 'PDF descargado' : 'PDF descargado con un diseño parecido (tu plantilla HTML no se puede convertir exacta; usa una plantilla de Word)');
+      toast('PDF descargado');
     } catch (err) {
       toast('No se pudo crear el PDF. Intenta de nuevo.');
     }
@@ -338,7 +337,6 @@ export default function Bulletins() {
         <button className="btn" onClick={pdfAll} disabled={busy}>PDF de todo el grupo ({studs.length})</button>
         <button className="btn" onClick={printOne}><IconPrint size={18} /> Imprimir</button>
       </div>
-      {!exact && <p className="hint center">Esta plantilla es HTML: el PDF usa un diseño parecido. Para un PDF idéntico a tu formato, usa una plantilla de Word.</p>}
 
       {tplSheet && <TemplateSheet onClose={() => setTplSheet(false)} />}
     </>

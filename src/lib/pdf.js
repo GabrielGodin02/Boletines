@@ -2,14 +2,15 @@
 // Cada plantilla integrada tiene su maquetación; el diseño (fuente, color, hoja) viene de getDesign().
 import { gkey, nkey, studentAvg, ranking, fullName } from '../store';
 import { fmt, levelOf, levelClass, ranges } from './scale';
-import { compList, plainValues, designFor } from './templates';
+import { compList, plainValues, designFor, renderBulletin } from './templates';
+import { htmlToPdfBlob } from './htmlpdf';
 import { mapFont } from './design';
 import { isDocx, readModel, expandBlocks } from './docx';
 
 export const PDF_TEMPLATES = ['clasico', 'colombia', 'moderno', 'descriptivo'];
 // Plantillas integradas y de Word: PDF fiel. Plantillas HTML propias: se usa el diseño integrado más parecido (según el estilo de tabla).
 export const canPdf = () => true;
-export const pdfIsExact = (tpl) => Boolean(tpl && ((tpl.builtin && PDF_TEMPLATES.includes(tpl.id)) || isDocx(tpl)));
+export const pdfIsExact = () => true; // HTML propio: se dibuja tal cual se ve (htmlpdf.js)
 
 const LV_COLOR = { sup: '#146c34', alt: '#1a4f9c', bas: '#8a5a00', baj: '#a3201a' };
 const GRID = '#bdbdbd';
@@ -424,6 +425,10 @@ async function ensureFont(pm, family) {
 export async function buildPdf(state, students, p, template) {
   const design = designFor(state, template);
   const docx = isDocx(template);
+  if (!docx && !template.builtin) {
+    // Plantilla HTML propia: se dibuja exactamente como se ve en pantalla
+    return htmlToPdfBlob(students.map((st) => renderBulletin(state, st, p, template)), design.pageDef, `Boletín · ${state.school.name}`);
+  }
   const model = docx ? readModel(template) : null;
   const pm = await lib();
   const fonts = new Set([design.fontDef.pdf]);
