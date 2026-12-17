@@ -1,0 +1,4 @@
+-- Precios de los planes (COP / mes). Para cambiarlos: update public.plans set price_cop = ... where id = '...';
+update public.plans set price_cop = 39000 where id = 'basico';
+update public.plans set price_cop = 79000 where id = 'estandar';
+update public.plans set price_cop = 129000 where id = 'premium';
