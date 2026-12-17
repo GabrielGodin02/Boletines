@@ -77,7 +77,7 @@ function CloudInner({ syncer, bus, school, session, onSwitch, status, children }
   const value = useMemo(
     () => ({
       schoolId: school.id, schoolName: school.name, role: school.role, isAdmin: school.role !== 'teacher',
-      email: session.user.email, status, pull, onSwitch,
+      email: session.user.email, status, pull, onSwitch, sb: supabase,
       signOut: async () => { await syncer.flushNow(); await supabase.auth.signOut(); },
     }),
     [school, session, status, pull, onSwitch, syncer]
