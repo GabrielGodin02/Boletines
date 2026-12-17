@@ -29,7 +29,7 @@ function GroupSheet({ group, onClose }) {
     if (group) update((s) => ({ ...s, groups: s.groups.map((g) => (g.id === group.id ? { ...g, ...f, name: f.name.trim() } : g)) }));
     else {
       const id = uid();
-      update((s) => ({ ...s, groups: [...s.groups, { ...f, id, name: f.name.trim() }], ui: { ...s.ui, groupId: id } }));
+      update((s) => ({ ...s, groups: [...s.groups, { ...f, id, own: true, name: f.name.trim() }], ui: { ...s.ui, groupId: id } }));
     }
     onClose();
   };
@@ -197,14 +197,14 @@ export default function Students() {
             {g && <div className="muted">{g.jornada}{g.teacher ? ` · ${g.teacher}` : ''}</div>}
           </div>
           <div className="stack-end">
-            {canAdmin && g && <button className="btn small" onClick={() => setSheet({ type: 'group', item: g })}><IconEdit size={16} /> Editar</button>}
-            {canAdmin && <button className="btn small primary" onClick={() => setSheet({ type: 'group' })}><IconPlus size={16} /> Grupo</button>}
+            {(canAdmin || (g && g.own)) && g && <button className="btn small" onClick={() => setSheet({ type: 'group', item: g })}><IconEdit size={16} /> Editar</button>}
+            <button className="btn small primary" onClick={() => setSheet({ type: 'group' })}><IconPlus size={16} /> Grupo</button>
           </div>
         </div>
       </section>
 
       {!g ? (
-        <Empty title={canAdmin ? 'Crea tu primer grupo' : 'Sin grupos asignados'}>{canAdmin ? 'Un grupo es un grado o curso (por ejemplo “3° B”). Dentro guardarás la lista de estudiantes.' : 'Pídele al administrador que te asigne tus grupos.'}</Empty>
+        <Empty title="Crea tu primer grupo">Un grupo es un grado o curso (por ejemplo “3° B”). Dentro guardarás la lista de estudiantes. Si el administrador te compartió grupos, aparecerán aquí.</Empty>
       ) : (
         <>
           <div className="toolbar">

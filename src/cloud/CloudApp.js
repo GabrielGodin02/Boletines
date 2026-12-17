@@ -1,8 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { supabase, urlFlow } from '../lib/supabase';
+import { supabase, urlFlow, getInvite, clearInvite } from '../lib/supabase';
 import { StoreProvider, useStore, defaultState, KEY, mergeState } from '../store';
 import { useUI } from '../ui';
-import { AuthScreen, SetPassword, SchoolGate } from './Auth';
+import { AuthScreen, JoinScreen, SetPassword, SchoolGate } from './Auth';
 import { loadSchool, loadPhotos, createSyncer } from './sync';
 import { remapIds } from './map';
 
@@ -145,6 +145,24 @@ export default function CloudRoot({ children }) {
   const [session, setSession] = useState(undefined);
   const [needPassword, setNeedPassword] = useState(Boolean(urlFlow));
   const [school, setSchool] = useState(null);
+  const [invite, setInvite] = useState(getInvite());
+  const [joinErr, setJoinErr] = useState('');
+
+  // Con sesión iniciada y un enlace de invitación pendiente: unirse al colegio
+  useEffect(() => {
+    if (!session || !invite) return undefined;
+    let off = false;
+    supabase.rpc('accept_invite', { p_token: invite }).then(({ data, error }) => {
+      if (off) return;
+      clearInvite();
+      setInvite('');
+      if (!error && data) { try { localStorage.setItem('boletines.school', data); } catch (e) { /* nada */ } return; }
+      const m = (error && error.message) || '';
+      if (/YA_ES_MIEMBRO/.test(m)) return;
+      setJoinErr(/LIMITE_DOCENTES/.test(m) ? 'El colegio alcanzó su límite de docentes. Avísale al administrador.' : 'Este enlace ya se usó o venció. Pídele uno nuevo al administrador.');
+    });
+    return () => { off = true; };
+  }, [session, invite]);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
@@ -159,7 +177,9 @@ export default function CloudRoot({ children }) {
   const hasLocal = useMemo(() => Boolean(readLocal()), []);
 
   if (session === undefined) return <Splash text="Cargando…" />;
-  if (!session) return <AuthScreen />;
+  if (!session) return invite ? <JoinScreen token={invite} onJoined={() => { clearInvite(); setInvite(''); }} onDiscard={() => { clearInvite(); setInvite(''); }} /> : <AuthScreen />;
+  if (invite) return <Splash text="Uniéndote al colegio…" />;
+  if (joinErr) return <Splash text={joinErr} />;
   if (needPassword) return <SetPassword onDone={() => { setNeedPassword(false); window.history.replaceState(null, '', window.location.pathname); }} />;
   if (!school) return <SchoolGate session={session} hasLocalData={hasLocal} onOpen={setSchool} onSignOut={() => supabase.auth.signOut()} />;
   return (

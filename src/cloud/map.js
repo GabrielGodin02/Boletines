@@ -11,7 +11,7 @@ export const TABLES = {
 };
 // Orden seguro para insertar (padres primero). Para borrar se usa el inverso.
 export const ORDER = ['groups', 'students', 'subjects', 'competencies', 'grades', 'bulletin_notes', 'templates'];
-const ADMIN_ONLY = new Set(['groups', 'templates']);
+const ADMIN_ONLY = new Set(['templates']);
 
 export const keyOf = (t, row) => TABLES[t].pk.map((c) => row[c]).join('|');
 export const photoPath = (schoolId, studentId) => `${schoolId}/students/${studentId}.jpg`;
@@ -45,13 +45,15 @@ export function toRows(state, schoolId, isAdmin) {
         logo_path: sch.logo ? logoPath(schoolId) : sch.logoPath || null,
       },
     };
-    state.groups.forEach((g) =>
-      put(R, 'groups', { id: g.id, school_id: schoolId, name: g.name, jornada: g.jornada || '', teacher_name: g.teacher || '' })
-    );
     (state.templates || []).forEach((t) =>
       put(R, 'templates', { id: t.id, school_id: schoolId, name: t.name, table_style: t.tableStyle, html: t.html })
     );
   }
+  // Admin: todos los grupos. Docente: solo los que creó él (los demás son de lectura/trabajo, no se reescriben).
+  state.groups.forEach((g) => {
+    if (isAdmin || g.own)
+      put(R, 'groups', { id: g.id, school_id: schoolId, name: g.name, jornada: g.jornada || '', teacher_name: g.teacher || '' });
+  });
   const groupIds = new Set(state.groups.map((g) => g.id));
   const students = state.students.filter((s) => groupIds.has(s.groupId));
   const studentIds = new Set(students.map((s) => s.id));
@@ -133,7 +135,7 @@ export function rowsToState(def, d) {
     periods: Array.isArray(s.periods) && s.periods.length ? s.periods : def.periods,
     templateId: s.template_id || 'clasico',
     design: { ...def.design, ...(s.design || {}) },
-    groups: d.groups.map((g) => ({ id: g.id, name: g.name, jornada: g.jornada, teacher: g.teacher_name })),
+    groups: d.groups.map((g) => ({ id: g.id, name: g.name, jornada: g.jornada, teacher: g.teacher_name, own: Boolean(d.uid) && g.created_by === d.uid })),
     students: d.students.map((x) => ({
       id: x.id, groupId: x.group_id, first: x.first_name, last: x.last_name, doc: x.doc || '', photo: '', photoPath: x.photo_path || '',
     })),

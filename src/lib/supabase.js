@@ -16,6 +16,20 @@ export const urlFlow = (() => {
   } catch (e) { return null; }
 })();
 
+// Enlace de invitación de un docente: https://app/#invitacion=<64 hex>. Se guarda y se quita de la barra de direcciones.
+const INVITE_KEY = 'boletines.invite';
+export const getInvite = () => { try { return localStorage.getItem(INVITE_KEY) || ''; } catch (e) { return ''; } };
+export const clearInvite = () => { try { localStorage.removeItem(INVITE_KEY); } catch (e) { /* nada */ } };
+(() => {
+  try {
+    const m = /[#&?]invitacion=([0-9a-f]{64})/.exec(window.location.hash + window.location.search);
+    if (m) {
+      localStorage.setItem(INVITE_KEY, m[1]);
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  } catch (e) { /* nada */ }
+})();
+
 export const supabase = cloudEnabled
   ? createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } })
   : null;

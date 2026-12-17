@@ -29,8 +29,8 @@ function Shell({ title, sub, children }) {
   );
 }
 
-export function AuthScreen() {
-  const [mode, setMode] = useState('login'); // login | signup | forgot
+export function AuthScreen({ initialMode = 'login', note }) {
+  const [mode, setMode] = useState(initialMode); // login | signup | forgot
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -79,7 +79,7 @@ export function AuthScreen() {
         {mode === 'login' && <button className="link" onClick={() => { setMode('signup'); setErr(''); setInfo(''); }}>Crear cuenta</button>}
         {mode === 'login' && <button className="link" onClick={() => { setMode('forgot'); setErr(''); setInfo(''); }}>Olvidé mi contraseña</button>}
       </div>
-      <p className="hint center" style={{ marginTop: 14 }}>¿Te invitaron a un colegio? Usa el enlace que llegó a tu correo.</p>
+      {note ? <p className="hint center" style={{ marginTop: 14 }}>{note}</p> : <p className="hint center" style={{ marginTop: 14 }}>¿Te invitaron a un colegio? Abre el enlace que te compartió el administrador.</p>}
     </Shell>
   );
 }
@@ -114,6 +114,65 @@ export function SetPassword({ onDone }) {
 }
 
 const LAST = 'boletines.school';
+
+// El docente abre el enlace de invitación: solo pone su correo y crea su contraseña
+export function JoinScreen({ token, onJoined, onDiscard }) {
+  const [school, setSchool] = useState(undefined); // undefined = cargando, null = enlace inválido
+  const [email, setEmail] = useState('');
+  const [p1, setP1] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [login, setLogin] = useState(false);
+
+  useEffect(() => {
+    let off = false;
+    supabase.rpc('peek_invite', { p_token: token }).then(({ data, error }) => {
+      if (off) return;
+      setSchool(!error && data && data.length ? data[0].school_name : null);
+    });
+    return () => { off = true; };
+  }, [token]);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setErr('');
+    if (p1.length < 8) return setErr('La contraseña debe tener al menos 8 caracteres.');
+    setBusy(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('join-invite', { body: { token, email: email.trim(), password: p1 } });
+      let body = data;
+      if (error && error.context && typeof error.context.json === 'function') { try { body = await error.context.json(); } catch (x) { /* nada */ } }
+      if (error || (body && body.error)) {
+        if (body && body.code === 'EXISTS') { setLogin(true); setBusy(false); return; }
+        throw new Error((body && body.error) || 'No se pudo unir. Intenta de nuevo.');
+      }
+      onJoined(); // el enlace ya se usó: se olvida antes de iniciar sesión
+      const r = await supabase.auth.signInWithPassword({ email: email.trim(), password: p1 });
+      if (r.error) throw r.error;
+    } catch (e2) { setErr(msg(e2)); }
+    setBusy(false);
+  };
+
+  if (school === undefined) return <Shell title="Cargando…" />;
+  if (school === null)
+    return (
+      <Shell title="Enlace no válido" sub="Este enlace ya se usó o venció. Pídele al administrador de tu colegio uno nuevo.">
+        <button className="btn primary block-btn" onClick={onDiscard}>Entendido</button>
+      </Shell>
+    );
+  if (login) return <AuthScreen note={`Inicia sesión con tu cuenta para unirte a “${school}”.`} />;
+  return (
+    <Shell title={`Únete a ${school}`} sub="Escribe tu correo y crea una contraseña. El colegio ya está configurado: solo ingresas tus grupos y notas.">
+      <form onSubmit={submit}>
+        <Field label="Tu correo"><input type="email" autoComplete="email" inputMode="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+        <Field label="Crea una contraseña" hint="Mínimo 8 caracteres."><input type="password" autoComplete="new-password" required minLength={8} value={p1} onChange={(e) => setP1(e.target.value)} /></Field>
+        {err && <p className="alert" role="alert">{err}</p>}
+        <button className="btn primary block-btn" disabled={busy}>{busy ? 'Un momento…' : 'Unirme y entrar'}</button>
+      </form>
+      <div className="auth-links"><button className="link" onClick={() => setLogin(true)}>Ya tengo cuenta</button></div>
+    </Shell>
+  );
+}
 
 // Elegir (o crear) el colegio con el que se trabaja
 export function SchoolGate({ session, onOpen, onSignOut, hasLocalData }) {

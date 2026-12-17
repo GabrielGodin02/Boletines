@@ -28,12 +28,14 @@ export async function loadSchool(sb, schoolId, def) {
   const q = (t) => () => sb.from(t).select('*').eq('school_id', schoolId).order(t === 'subjects' ? 'position' : 'created_at', { ascending: true, nullsFirst: false });
   const qk = (t) => () => sb.from(t).select('*').eq('school_id', schoolId);
   const { data: school, error } = await sb.from('schools').select('*').eq('id', schoolId).single();
+  const { data: sess } = await sb.auth.getSession();
+  const uid = sess && sess.session ? sess.session.user.id : null;
   if (error) throw error;
   const [groups, students, subjects, competencies, grades, bulletin_notes, templates] = await Promise.all([
     pageAll(q('groups')), pageAll(q('students')), pageAll(q('subjects')),
     pageAll(qk('competencies')), pageAll(qk('grades')), pageAll(qk('bulletin_notes')), pageAll(q('templates')),
   ]);
-  const state = rowsToState(def, { school, groups, students, subjects, competencies, grades, bulletin_notes, templates });
+  const state = rowsToState(def, { uid, school, groups, students, subjects, competencies, grades, bulletin_notes, templates });
   if (school.logo_path) {
     try {
       const { data: blob } = await sb.storage.from(BUCKET).download(school.logo_path);

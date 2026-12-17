@@ -52,9 +52,13 @@ function Welcome({ go, onSkip }) {
   if (cloud && !cloud.isAdmin)
     return (
       <section className="card hero">
-        <h2 className="h2">Aún no tienes grupos asignados</h2>
-        <p>Pídele al administrador de tu colegio que te asigne tus grupos. Cuando lo haga, aparecerán aquí al actualizar.</p>
-        <div className="toolbar"><button className="btn primary" onClick={() => cloud.pull().catch(() => {})}>Actualizar</button></div>
+        <h2 className="h2">Bienvenido, profe</h2>
+        <p>El colegio ya está configurado. Solo crea tu grupo, agrega tus estudiantes y materias, y llena las notas. Si el administrador te compartió grupos, aparecerán aquí.</p>
+        <div className="toolbar wrap">
+          <button className="btn primary" onClick={() => go('estudiantes')}>Crear mi primer grupo</button>
+          <button className="btn" onClick={() => cloud.pull().catch(() => {})}>Actualizar</button>
+          <button className="btn ghost" onClick={onSkip}>Omitir guía</button>
+        </div>
       </section>
     );
   return (
@@ -80,6 +84,7 @@ function Welcome({ go, onSkip }) {
 }
 
 function useGuideSteps(state) {
+  const cloud = useCloud();
   const named = state.school.name !== 'Nombre de tu institución';
   const [bulletin, setBulletin] = useState(false);
   useEffect(() => {
@@ -87,7 +92,7 @@ function useGuideSteps(state) {
     window.addEventListener('guide-bulletin', on);
     return () => window.removeEventListener('guide-bulletin', on);
   }, []);
-  return [
+  const all = [
     { id: 'colegio', tab: 'colegio', done: named, title: 'Datos del colegio', todo: 'Pon el nombre, el logo y los datos de tu institución.', go: 'Ir a Colegio' },
     { id: 'grupo', tab: 'estudiantes', done: state.groups.length > 0, title: 'Crea un grupo', todo: 'Crea tu primer grupo (por ejemplo “Quinto A”).', go: 'Crear grupo' },
     { id: 'estudiantes', tab: 'estudiantes', done: state.students.length > 0, title: 'Agrega estudiantes', todo: 'Pega la lista del grupo o agrégalos uno por uno.', go: 'Agregar estudiantes' },
@@ -95,6 +100,7 @@ function useGuideSteps(state) {
     { id: 'notas', tab: 'notas', done: Object.keys(state.grades).length > 0, title: 'Ingresa las notas', todo: 'Escribe las notas de tus estudiantes.', go: 'Ingresar notas' },
     { id: 'boletin', tab: 'boletines', done: bulletin, title: 'Genera el boletín', todo: 'Revisa la vista previa y toca “Descargar PDF”.', go: 'Ir a Boletines' },
   ];
+  return cloud && !cloud.isAdmin ? all.filter((x) => x.id !== 'colegio') : all;
 }
 
 function GuideBar({ steps, tab, go, onSkip }) {
@@ -123,6 +129,16 @@ const STATUS = { saved: 'Guardado', pending: 'Cambios sin guardar…', saving: '
 function Shell() {
   const { state } = useStore();
   const cloud = useCloud();
+  const { toast: say } = useUI();
+  useEffect(() => {
+    try {
+      if (/[?&]pago=ok/.test(window.location.search)) {
+        window.history.replaceState(null, '', window.location.pathname);
+        say('Pago recibido. Tu plan se activa en unos segundos (Colegio › Equipo).');
+      }
+    } catch (e) { /* nada */ }
+    // eslint-disable-next-line
+  }, []);
   const [tab, setTab] = useState('notas');
   const guideKey = 'boletines.guide.' + (cloud ? cloud.schoolId : 'local');
   const [skipGuide, setSkipGuide] = useState(() => { try { return localStorage.getItem(guideKey) === '1'; } catch (e) { return false; } });
@@ -132,7 +148,7 @@ function Shell() {
   const hasGroups = state.groups.length > 0;
   // La guía solo ocupa la pestaña de inicio (Notas) y se puede omitir; las demás pestañas siempre se pueden abrir
   const steps = useGuideSteps(state);
-  const guideOn = !skipGuide && (!cloud || cloud.isAdmin);
+  const guideOn = !skipGuide;
   const needsWelcome = !hasGroups && tab === 'notas' && guideOn;
   const cur = TABS.find((t) => t[0] === tab);
 
