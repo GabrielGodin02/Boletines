@@ -85,7 +85,7 @@ function GroupSheet({ group, onClose }) {
 
 function StudentSheet({ student, groupId, onClose }) {
   const { update } = useStore();
-  const { confirm } = useUI();
+  const { confirm, toast } = useUI();
   const [f, setF] = useState(student || { first: '', last: '', doc: '', photo: '' });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const pick = async (e) => {
@@ -93,8 +93,10 @@ function StudentSheet({ student, groupId, onClose }) {
     if (!file) return;
     try { setF({ ...f, photo: await resizeImage(file, { max: 220, square: true, type: 'image/jpeg', quality: 0.82, flatten: true }) }); } catch (err) { /* ignora */ }
   };
-  const save = () => {
+  const cloud = useCloud();
+  const save = async () => {
     if (!f.first.trim() && !f.last.trim()) return;
+    if (!student && cloud) { const why = await cloud.checkStudents(1); if (why) return toast(why); }
     if (student) update((s) => ({ ...s, students: s.students.map((x) => (x.id === student.id ? { ...x, ...f } : x)) }));
     else update((s) => ({ ...s, students: [...s.students, { ...f, id: uid(), groupId }] }));
     onClose();
@@ -145,8 +147,10 @@ function PasteSheet({ groupId, onClose }) {
     () => text.split('\n').map((l) => l.replace(/^\s*\d+[.)\-\s]+/, '').trim()).filter(Boolean).map((l) => splitName(l, order)).filter(Boolean),
     [text, order]
   );
-  const save = () => {
+  const cloud = useCloud();
+  const save = async () => {
     if (!parsed.length) return;
+    if (cloud) { const why = await cloud.checkStudents(parsed.length); if (why) return toast(why); }
     update((s) => ({ ...s, students: [...s.students, ...parsed.map((p) => ({ ...p, id: uid(), groupId, doc: '', photo: '' }))] }));
     toast(`${parsed.length} estudiantes agregados`);
     onClose();

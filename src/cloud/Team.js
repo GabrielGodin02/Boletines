@@ -53,7 +53,7 @@ function PlansSheet({ usage, isOwner, schoolId, onClose }) {
   };
   return (
     <Sheet title="Planes" onClose={onClose}>
-      <p className="muted">Todos los planes incluyen colegios, grupos, estudiantes y boletines sin límite. Cambia el número de docentes que puedes invitar. El pago es por 30 días con Wompi (tarjeta, PSE, Nequi) y se renueva cuando tú lo decidas.</p>
+      <p className="muted">Todos los planes incluyen grupos, materias y boletines sin límite. Cambia cuántos docentes y estudiantes puede tener tu colegio. El pago es por 30 días con Wompi (tarjeta, PSE, Nequi) y se renueva cuando tú lo decidas.</p>
       {!isOwner && <p className="hint">Solo el propietario del colegio puede cambiar el plan.</p>}
       {plans === null ? <p className="muted">Cargando…</p> : (
         <ul className="list card flush">
@@ -63,7 +63,7 @@ function PlansSheet({ usage, isOwner, schoolId, onClose }) {
               <li key={p.id} className="row">
                 <div className="grow">
                   <div className="name">{p.name}{cur ? ' · plan actual' : ''}</div>
-                  <div className="sub muted">{p.max_teachers >= 1000 ? 'Docentes ilimitados' : `Hasta ${p.max_teachers} docentes`} · {p.price_cop ? `${money(p.price_cop)} COP / mes` : 'Gratis'}</div>
+                  <div className="sub muted">{`Hasta ${p.max_teachers} docentes`} · {`${p.max_students} estudiantes`} · {p.price_cop ? `${money(p.price_cop)} COP / mes` : 'Gratis'}</div>
                   {cur && usage.plan_until && p.price_cop > 0 && <div className="sub muted">Vigente hasta {dateFmt(usage.plan_until)}</div>}
                 </div>
                 {p.price_cop > 0 && isOwner && <button className="btn small primary" disabled={!!busy} onClick={() => pay(p.id)}>{busy === p.id ? '…' : cur ? 'Renovar' : 'Elegir'}</button>}
@@ -159,7 +159,7 @@ export default function Team() {
       <h2 className="h2">Equipo</h2>
       {usage && (
         <p className="muted">
-          Docentes: <b>{usage.teachers}</b>{usage.pending ? ` + ${usage.pending} invitado${usage.pending === 1 ? '' : 's'}` : ''} de <b>{usage.max >= 1000 ? 'ilimitados' : usage.max}</b> · Plan {usage.plan === 'free' ? 'Gratis' : usage.plan}
+          Docentes: <b>{usage.teachers}</b>{usage.pending ? ` + ${usage.pending} invitado${usage.pending === 1 ? '' : 's'}` : ''} de <b>{usage.max}</b> · Estudiantes: <b>{usage.students}</b> de <b>{usage.max_students}</b> · Plan {usage.plan === 'free' ? 'Gratis' : usage.plan}
           {' '}<button className="link small" onClick={() => setPlans(true)}>{isOwner ? 'Cambiar plan' : 'Ver planes'}</button>
         </p>
       )}

@@ -65,6 +65,7 @@ export function loadPhotos(sb, students, onBatch, isCancelled = () => false) {
   return Promise.all([worker(), worker(), worker(), worker()]).then(() => { clearTimeout(timer); flush(); });
 }
 
+const isLimit = (e) => e && (e.code === '54000' || /LIMITE_ESTUDIANTES|L[ií]mite de grupos/i.test(e.message || ''));
 const isForbidden = (e) => e && (e.code === '42501' || e.status === 403 || /row-level security|permission denied/i.test(e.message || ''));
 
 export function createSyncer({ sb, schoolId, isAdmin, state, onStatus, onForbidden }) {
@@ -172,7 +173,13 @@ export function createSyncer({ sb, schoolId, isAdmin, state, onStatus, onForbidd
       onStatus('saved');
       release();
     } catch (e) {
-      if (isForbidden(e)) {
+      if (isLimit(e)) {
+        latest = null;
+        const grp = /grupos/i.test((e && e.message) || '');
+        onStatus('error', 'Límite del plan alcanzado.');
+        onForbidden && onForbidden(grp ? 'Llegaste al límite de grupos. Se restauraron los datos.' : 'El colegio llegó al límite de estudiantes de su plan. Se restauraron los datos.', true);
+        release();
+      } else if (isForbidden(e)) {
         latest = null;
         onStatus('error', 'No tienes permiso para guardar ese cambio.');
         onForbidden && onForbidden('No tienes permiso para ese cambio. Se restauraron los datos.', true);

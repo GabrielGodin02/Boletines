@@ -78,6 +78,14 @@ function CloudInner({ syncer, bus, school, session, onSwitch, status, children }
     () => ({
       schoolId: school.id, schoolName: school.name, role: school.role, isAdmin: school.role !== 'teacher',
       email: session.user.email, status, pull, onSwitch, sb: supabase,
+      // null = cabe; texto = mensaje de por qué no
+      checkStudents: async (n) => {
+        const { data, error } = await supabase.rpc('student_usage', { p_school: school.id });
+        if (error || !data) return null;
+        return data.students + n > data.max
+          ? `El colegio llegó al límite de estudiantes de su plan (${data.students} de ${data.max}). El propietario puede cambiar de plan en Colegio › Equipo.`
+          : null;
+      },
       signOut: async () => { await syncer.flushNow(); await supabase.auth.signOut(); },
     }),
     [school, session, status, pull, onSwitch, syncer]
