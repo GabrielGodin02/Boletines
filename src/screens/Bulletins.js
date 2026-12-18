@@ -165,7 +165,7 @@ function TemplateSheet({ onClose }) {
   }
 
   const design = getDesign(state);
-  const setDesign = (k, v) => update((s) => ({ ...s, design: { ...(s.design || {}), [k]: v } }));
+  const setDesign = (k, v) => update((s) => ({ ...s, design: { ...(s.design || {}), v: 2, [k]: v } }));
 
   return (
     <Sheet title="Plantilla y diseño" onClose={onClose} wide>
@@ -187,17 +187,19 @@ function TemplateSheet({ onClose }) {
       </ul>
 
       <div className="card inner">
-        <b>Diseño de las plantillas incluidas</b>
-        <p className="muted">Se aplica a la vista previa y al PDF. Las plantillas de tu Word conservan su propio diseño.</p>
+        <b>Diseño de los boletines</b>
+        <p className="muted">Se aplica a la vista previa y al PDF, también en tus plantillas de Word y HTML. En “Automático” se respeta la letra y la hoja de tu plantilla.</p>
         <fieldset className="plain" disabled={!canAdmin}>
           <div className="two">
             <Field label="Tipo de letra">
-              <select value={design.font} onChange={(e) => setDesign('font', e.target.value)}>
+              <select value={design.fontSet} onChange={(e) => setDesign('font', e.target.value)}>
+                <option value="">Automático (el de la plantilla)</option>
                 {Object.entries(FONTS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
               </select>
             </Field>
             <Field label="Tamaño de hoja">
-              <select value={design.page} onChange={(e) => setDesign('page', e.target.value)}>
+              <select value={design.pageSet} onChange={(e) => setDesign('page', e.target.value)}>
+                <option value="">Automático (el de la plantilla)</option>
                 {Object.entries(PAGES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
               </select>
             </Field>

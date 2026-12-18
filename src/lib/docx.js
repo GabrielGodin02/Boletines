@@ -12,6 +12,19 @@ export function readModel(t) {
   }
   return cache.get(h);
 }
+// Copia del modelo sin las letras propias del Word (cuando el usuario elige una letra en Diseño)
+const stripped = new WeakMap();
+export function withoutFonts(model) {
+  if (stripped.has(model)) return stripped.get(model);
+  const cut = (blocks) => (blocks || []).map((b) => {
+    if (b.t === 'p') return { ...b, runs: b.runs.map((r) => { if (!r.font) return r; const { font, ...rest } = r; return rest; }) };
+    if (b.t === 'table') return { ...b, rows: b.rows.map((r) => ({ ...r, cells: r.cells.map((c) => ({ ...c, blocks: cut(c.blocks) })) })) };
+    return b;
+  });
+  const out = { ...model, font: '', blocks: cut(model.blocks), header: model.header && cut(model.header), footer: model.footer && cut(model.footer) };
+  stripped.set(model, out);
+  return out;
+}
 export const modelToHtmlField = (m) => MARK + JSON.stringify(m);
 
 const PAGE_DEFAULT = { w: 612, h: 792, mt: 54, mr: 54, mb: 54, ml: 54 };
@@ -71,7 +84,10 @@ function parseStyles(doc) {
   }
   kids(root, 'style').forEach((s) => {
     const id = attr(s, 'styleId');
-    out.map[id] = { basedOn: attr(kid(s, 'basedOn'), 'val'), r: parseRPr(kid(s, 'rPr')), p: parsePPr(kid(s, 'pPr')), def: attr(s, 'default') === '1' && attr(s, 'type') === 'paragraph' };
+    const tpr = kid(s, 'tblPr');
+    const sb = tpr && kid(tpr, 'tblBorders');
+    const tb = Boolean(sb && kids(sb).some((b) => !['nil', 'none'].includes(attr(b, 'val'))));
+    out.map[id] = { tb, basedOn: attr(kid(s, 'basedOn'), 'val'), r: parseRPr(kid(s, 'rPr')), p: parsePPr(kid(s, 'pPr')), def: attr(s, 'default') === '1' && attr(s, 'type') === 'paragraph' };
   });
   return out;
 }
@@ -180,7 +196,7 @@ function parseTable(tbl, ctx) {
   const pr = kid(tbl, 'tblPr');
   const style = attr(kid(pr || tbl, 'tblStyle'), 'val') || '';
   const tb = pr && kid(pr, 'tblBorders');
-  let borders = /grid/i.test(style) || Boolean(tb && kids(tb).some((b) => !['nil', 'none'].includes(attr(b, 'val'))));
+  let borders = /grid|cuadr/i.test(style) || styleChain(ctx.styles, style).some((x) => x.tb) || Boolean(tb && kids(tb).some((b) => !['nil', 'none'].includes(attr(b, 'val'))));
   const grid = kid(tbl, 'tblGrid');
   const widths = grid ? kids(grid, 'gridCol').map((g) => pt(attr(g, 'w'))) : [];
   const rows = [];

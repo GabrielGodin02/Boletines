@@ -5,7 +5,7 @@ import { fmt, levelOf, levelClass, ranges } from './scale';
 import { compList, plainValues, designFor, renderBulletin } from './templates';
 import { htmlToPdfBlob } from './htmlpdf';
 import { mapFont } from './design';
-import { isDocx, readModel, expandBlocks } from './docx';
+import { isDocx, readModel, withoutFonts, expandBlocks } from './docx';
 
 export const PDF_TEMPLATES = ['clasico', 'colombia', 'moderno', 'descriptivo'];
 // Plantillas integradas y de Word: PDF fiel. Plantillas HTML propias: se usa el diseño integrado más parecido (según el estilo de tabla).
@@ -378,7 +378,7 @@ function dxBlocks(blocks, c, imgs, model, avail) {
 async function studentContent(state, student, p, tpl, design, logo, imgs) {
   const c = await studentCtx(state, student, p, design, logo);
   if (isDocx(tpl)) {
-    const model = readModel(tpl);
+    const model = design.fontSet ? withoutFonts(readModel(tpl)) : readModel(tpl);
     c.tableStyle = tpl.tableStyle || 'clasico';
     const blocks = expandBlocks(model.blocks, plainValues(state, student, p));
     const avail = model.page.w - model.page.ml - model.page.mr;
@@ -427,9 +427,10 @@ export async function buildPdf(state, students, p, template) {
   const docx = isDocx(template);
   if (!docx && !template.builtin) {
     // Plantilla HTML propia: se dibuja exactamente como se ve en pantalla
-    return htmlToPdfBlob(students.map((st) => renderBulletin(state, st, p, template)), design.pageDef, `Boletín · ${state.school.name}`);
+    const force = design.fontForce ? `<style>html body,html body *{font-family:${design.fontForce}!important}</style>` : '';
+    return htmlToPdfBlob(students.map((st) => { const h = renderBulletin(state, st, p, template); return force ? (/<\/head>/i.test(h) ? h.replace(/<\/head>/i, force + '</head>') : force + h) : h; }), design.pageDef, `Boletín · ${state.school.name}`);
   }
-  const model = docx ? readModel(template) : null;
+  const model = docx ? (design.fontSet ? withoutFonts(readModel(template)) : readModel(template)) : null;
   const pm = await lib();
   const fonts = new Set([design.fontDef.pdf]);
   const imgs = {};

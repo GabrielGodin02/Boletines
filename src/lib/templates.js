@@ -1,7 +1,7 @@
 import { fmt, levelOf, levelClass, ranges } from './scale';
 import { gkey, nkey, studentAvg, ranking, fullName } from '../store';
 import { getDesign, mapFont, FONTS } from './design';
-import { isDocx, readModel, expandBlocks } from './docx';
+import { isDocx, readModel, withoutFonts, expandBlocks } from './docx';
 
 export const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -310,15 +310,22 @@ export function plainValues(state, student, p) {
 // Diseño efectivo: las plantillas de Word traen su propia hoja y márgenes
 export function designFor(state, template) {
   const base = getDesign(state);
-  if (!isDocx(template)) return base;
-  const m = readModel(template);
-  const pg = m.page;
-  const k = 96 / 72;
-  return {
-    ...base,
-    fontDef: FONTS[mapFont(m.font)],
-    pageDef: { label: 'Del Word', css: `${pg.w}pt ${pg.h}pt`, w: Math.round(pg.w * k), h: Math.round(pg.h * k), pt: [pg.w, pg.h], margin: `${pg.mt}pt ${pg.mr}pt ${pg.mb}pt ${pg.ml}pt` },
-  };
+  if (isDocx(template)) {
+    const m = readModel(template);
+    const pg = m.page;
+    const k = 96 / 72;
+    const own = { label: 'Del Word', css: `${pg.w}pt ${pg.h}pt`, w: Math.round(pg.w * k), h: Math.round(pg.h * k), pt: [pg.w, pg.h] };
+    const mg = `${pg.mt}pt ${pg.mr}pt ${pg.mb}pt ${pg.ml}pt`;
+    return {
+      ...base,
+      // lo que elijas en Diseño manda; en "Automático" se respeta el Word
+      fontDef: base.fontSet ? base.fontDef : FONTS[mapFont(m.font)],
+      pageDef: { ...(base.pageSet ? base.pageDef : own), margin: mg },
+    };
+  }
+  // HTML propio: si eliges una letra en Diseño, se impone sobre la del HTML
+  if (template && !template.builtin && base.fontSet) return { ...base, fontForce: base.fontDef.css };
+  return base;
 }
 
 const DX_CSS = `.dx{width:100%;border-collapse:collapse;table-layout:fixed}.dx>tbody>tr>td{border:0;padding:2pt 4pt;vertical-align:top}.dx.b>tbody>tr>td{border:1px solid #444}.dxp{margin:0;line-height:1.15;overflow-wrap:anywhere}`;
@@ -360,11 +367,12 @@ function dxBlock(b, model, ctx, state, student) {
 }
 
 function docxToHtml(state, student, p, template) {
-  const model = readModel(template);
+  const model = getDesign(state).fontSet ? withoutFonts(readModel(template)) : readModel(template);
   const blocks = expandBlocks(model.blocks, plainValues(state, student, p));
   const ctx = buildContext(state, student, p, template.tableStyle);
   const css = renderTemplate(BASE_CSS, ctx) + DX_CSS;
-  const font = FONTS[mapFont(model.font)].css;
+  const dsg = getDesign(state);
+  const font = (dsg.fontSet ? dsg.fontDef : FONTS[mapFont(model.font)]).css;
   return `<!DOCTYPE html>\n<html lang="es"><head><meta charset="utf-8"><title>${ctx.estudiante} · ${ctx.periodo}</title><style>${css}body{font-family:${font};font-size:${model.size || 11}pt}</style></head><body>\n${blocks.map((b) => dxBlock(b, model, ctx, state, student)).join('')}\n</body></html>`;
 }
 
@@ -394,7 +402,8 @@ export function composeDocument(htmls, { preview = false, toolbar = false, desig
   const mg = (design && design.pageDef.margin) || '1.2cm';
   const pageCss = design ? `@page{size:${design.pageDef.css};margin:${mg}}` : '';
   const maxW = design ? design.pageDef.w : 816;
-  const extra = `<style>*{-webkit-print-color-adjust:exact;print-color-adjust:exact}${pageCss}.boletin-page{break-after:page;page-break-after:always}.boletin-page:last-child{break-after:auto;page-break-after:auto}${
+  const force = design && design.fontForce ? `html body,html body *{font-family:${design.fontForce}!important}` : '';
+  const extra = `<style>*{-webkit-print-color-adjust:exact;print-color-adjust:exact}${force}${pageCss}.boletin-page{break-after:page;page-break-after:always}.boletin-page:last-child{break-after:auto;page-break-after:auto}${
     preview ? `html{background:#fff}body{padding:${mg}}` : `@media screen{body{max-width:${maxW}px;margin:0 auto;padding:${mg}}}`
   }@media print{.noprint{display:none!important}body{padding:0!important;max-width:none!important}}</style>`;
   return `<!DOCTYPE html><html lang="es"><head>${head}${extra}</head><body>${toolbar ? TOOLBAR : ''}${sections}</body></html>`;
