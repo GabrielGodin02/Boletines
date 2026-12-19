@@ -28,7 +28,7 @@ export function withoutFonts(model) {
 export const modelToHtmlField = (m) => MARK + JSON.stringify(m);
 
 const PAGE_DEFAULT = { w: 612, h: 792, mt: 54, mr: 54, mb: 54, ml: 54 };
-export const BLOCK_MARKERS = ['tabla_notas', 'escala', 'firmas', 'observacion_bloque'];
+export const BLOCK_MARKERS = ['datos_estudiante', 'tabla_notas', 'escala', 'firmas', 'observacion_bloque'];
 
 export const normKey = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase().replace(/[\s-]+/g, '_');
 
