@@ -5,8 +5,9 @@ import { fmt, levelOf, levelClass, ranges } from './scale';
 import { compList, plainValues, designFor, renderBulletin } from './templates';
 import { htmlToPdfBlob } from './htmlpdf';
 import { mapFont } from './design';
-import { isDocx, readModel, withoutFonts, expandBlocks } from './docx';
+import { isDocx, readModel, withoutFonts, expandBlocks, injectDatos } from './docx';
 import { getLayout, rowsOf, shortLabel, UNITS } from './layout';
+import { getMio, infoRows, fieldLabel } from './mio';
 
 export const PDF_TEMPLATES = ['clasico', 'colombia', 'moderno', 'descriptivo'];
 // Plantillas integradas y de Word: PDF fiel. Plantillas HTML propias: se usa el diseño integrado más parecido (según el estilo de tabla).
@@ -116,9 +117,9 @@ function notesTable(ctx, style, headColor, headInk, thin) {
   return { table: { headerRows: 1, widths, body, dontBreakRows: true }, layout, margin: [0, 8, 0, 0] };
 }
 
-function infoGrid(pairs, photo) {
+function infoGrid(pairs, photo, plain) {
   // pairs: [[k, v, k2, v2]...]; foto a la derecha
-  const k = (t) => ({ text: t, bold: true, fontSize: 8.2, fillColor: '#f3f3f3' });
+  const k = (t) => (plain ? { text: t, bold: true, fontSize: 8.2 } : { text: t, bold: true, fontSize: 8.2, fillColor: '#f3f3f3' });
   const body = pairs.map((r, i) => {
     const cells = r.length === 2 ? [k(r[0]), { text: r[1], colSpan: 3 }, {}, {}] : [k(r[0]), { text: r[1] }, k(r[2]), { text: r[3] }];
     if (photo) cells.push(i === 0 ? { image: photo.url, ...fit(photo, 62), rowSpan: pairs.length, alignment: 'center', margin: [0, 4, 0, 0] } : {});
@@ -126,7 +127,7 @@ function infoGrid(pairs, photo) {
   });
   return {
     table: { widths: photo ? [64, '*', 64, '*', 76] : [64, '*', 64, '*'], body },
-    layout: { hLineWidth: () => 0.6, vLineWidth: () => 0.6, hLineColor: () => GRID, vLineColor: () => GRID, paddingTop: () => 3, paddingBottom: () => 3, paddingLeft: () => 5, paddingRight: () => 5 },
+    layout: { hLineWidth: () => (plain ? 0 : 0.6), vLineWidth: () => (plain ? 0 : 0.6), hLineColor: () => GRID, vLineColor: () => GRID, paddingTop: () => 3, paddingBottom: () => 3, paddingLeft: () => 5, paddingRight: () => 5 },
     margin: [0, 0, 0, 0],
   };
 }
@@ -221,8 +222,73 @@ function customDatos(c) {
   return cfg.rows ? datosTable(c, cfg.rows, cfg.photo ? c.photo : null) : null;
 }
 
+// ---------- "Mi boletín" (diseñador sencillo) ----------
+function mioHeader(c, cfg) {
+  const ink = cfg.band ? c.ink : undefined;
+  const al = cfg.text;
+  const lines = String(c.school.info || '').split('\n').map((x) => x.trim()).filter(Boolean);
+  const txt = {
+    stack: [
+      { text: String(c.school.name || '').toUpperCase(), bold: true, fontSize: 13, alignment: al, color: ink, margin: [0, 0, 0, 2] },
+      ...lines.map((l) => ({ text: l, fontSize: 8.2, alignment: al, color: ink, margin: [0, 1, 0, 0] })),
+    ],
+  };
+  const lg = c.logo && cfg.logo !== 'none' ? { image: c.logo.url, ...fit(c.logo, cfg.logo === 'center' ? 56 : 63) } : null;
+  let node;
+  if (!lg) node = txt;
+  else if (cfg.logo === 'center') node = { stack: [{ ...lg, alignment: 'center', margin: [0, 0, 0, 4] }, txt] };
+  else if (cfg.logo === 'right') node = { columns: [{ ...txt, width: '*', margin: [0, 4, 10, 0] }, { ...lg, width: 'auto' }], columnGap: 6 };
+  else node = { columns: [{ ...lg, width: 'auto' }, { ...txt, width: '*', margin: [10, 4, 0, 0] }], columnGap: 6 };
+  if (!cfg.band) return { ...node, margin: [0, 0, 0, 8] };
+  return {
+    table: { widths: ['*'], body: [[{ ...node, fillColor: c.color }]] },
+    layout: { hLineWidth: () => 0, vLineWidth: () => 0, paddingTop: () => 9, paddingBottom: () => 9, paddingLeft: () => 12, paddingRight: () => 12, fillColor: () => c.color },
+    margin: [0, 0, 0, 8],
+  };
+}
+
+function mioValue(c, k) {
+  const v = {
+    estudiante: fullName(c.student), grado: c.group.name || '', jornada: c.group.jornada || '', documento: c.student.doc || '',
+    periodo: c.periodName, fallas: c.note.fallas || '0', puesto: `${c.puesto} de ${c.rk.total}`, docente: c.group.teacher || '',
+  };
+  return v[k] == null ? '' : v[k];
+}
+
+function mioLayout(c) {
+  const cfg = getMio(c.state);
+  const out = [mioHeader(c, cfg)];
+  const t = `${c.school.titulo} · ${c.periodName} · ${c.school.anio}`;
+  if (cfg.title === 1) out.push({ text: t, bold: true, fontSize: 12, alignment: 'center', margin: [0, 2, 0, 8] });
+  if (cfg.title === 2) {
+    out.push({
+      table: { widths: ['*'], body: [[{ text: t.toUpperCase(), bold: true, color: c.ink, fillColor: c.color, alignment: 'center', fontSize: 9, characterSpacing: 0.3 }]] },
+      layout: { hLineWidth: () => 0, vLineWidth: () => 0, paddingTop: () => 5, paddingBottom: () => 5 },
+      margin: [0, 0, 0, 8],
+    });
+  }
+  const pairs = infoRows(cfg).map((r) => (r[0] === 'estudiante' ? [fieldLabel('estudiante'), mioValue(c, 'estudiante')]
+    : r.length === 2 ? [fieldLabel(r[0]), mioValue(c, r[0]), fieldLabel(r[1]), mioValue(c, r[1])] : [fieldLabel(r[0]), mioValue(c, r[0])]));
+  out.push(customDatos(c) || infoGrid(pairs, cfg.photo ? c.photo : null, !cfg.grid));
+  const head = cfg.head === 'color' ? [c.color, c.ink] : cfg.head === 'blanco' ? ['#ffffff', c.color] : ['#f0f0f0', '#151515'];
+  out.push(notesTable(c, cfg.table, head[0], head[1], cfg.head === 'blanco'));
+  if (cfg.sum) {
+    out.push({
+      table: { widths: ['*', 'auto'], body: [[
+        { text: [{ text: 'Promedio del periodo: ' }, { text: c.avgTxt, bold: true }, { text: c.avgLevel ? ` · ${c.avgLevel}` : '' }], fillColor: '#f7f7f7', fontSize: 9.8 },
+        { text: [{ text: 'Puesto: ' }, { text: c.puesto, bold: true }, { text: ` de ${c.rk.total}` }], fillColor: '#f7f7f7', fontSize: 9.8, alignment: 'right' },
+      ]] },
+      layout: { hLineWidth: () => 0, vLineWidth: () => 0, paddingTop: () => 5, paddingBottom: () => 5, paddingLeft: () => 8, paddingRight: () => 8 },
+      margin: [0, 8, 0, 0],
+    });
+  }
+  [obsBox(c), scaleBox(c), signatures(c)].forEach((x) => { if (x) out.push(x); });
+  return out;
+}
+
 // ---------- plantillas ----------
 const LAYOUTS = {
+  mio: mioLayout,
   clasico: (c) => [
     header({ ...c, align: 'center' }),
     { text: c.school.titulo, bold: true, fontSize: 12, alignment: 'center', margin: [0, 6, 0, 8] },
@@ -421,7 +487,8 @@ async function studentContent(state, student, p, tpl, design, logo, imgs) {
   if (isDocx(tpl)) {
     const model = design.fontSet ? withoutFonts(readModel(tpl)) : readModel(tpl);
     c.tableStyle = tpl.tableStyle || 'clasico';
-    const blocks = expandBlocks(model.blocks, plainValues(state, student, p));
+    const expanded = expandBlocks(model.blocks, plainValues(state, student, p));
+    const blocks = getLayout(state).rows ? injectDatos(expanded) : expanded;
     const avail = model.page.w - model.page.ml - model.page.mr;
     return dxBlocks(blocks, c, imgs, model, avail);
   }

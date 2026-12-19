@@ -1,8 +1,9 @@
 import { fmt, levelOf, levelClass, ranges } from './scale';
 import { gkey, nkey, studentAvg, ranking, fullName } from '../store';
 import { getDesign, mapFont, FONTS } from './design';
-import { isDocx, readModel, withoutFonts, expandBlocks } from './docx';
+import { isDocx, readModel, withoutFonts, expandBlocks, injectDatos } from './docx';
 import { getLayout, rowsOf, shortLabel, UNITS } from './layout';
+import { getMio, DEFAULT_MIO, infoRows, fieldLabel } from './mio';
 
 export const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -311,15 +312,66 @@ const T_DESCRIPTIVO = wrap(
 {{firmas}}`
 );
 
+// ---- "Mi boletín": se arma con las opciones del diseñador ----
+const FIELD_HTML = {
+  grado: '{{grado}}', jornada: '{{jornada}}', documento: '{{documento}}', periodo: '{{periodo}}', fallas: '{{fallas}}',
+  puesto: '{{puesto}} de {{total_estudiantes}}', docente: '{{docente}}', estudiante: '{{estudiante}}',
+};
+export function mioHtml(cfg) {
+  const txt = '<div class="txt"><h1>{{colegio}}</h1>{{info_html}}</div>';
+  const logo = cfg.logo === 'none' ? '' : '{{logo_img}}';
+  const inner = cfg.logo === 'right' ? txt + logo : logo + txt;
+  const head = `<div class="head${cfg.logo === 'center' ? ' col' : ''}">${inner}</div>`;
+  const top = cfg.band ? `<div class="top">${head}</div>` : head;
+  const title = cfg.title === 1 ? '<h2 class="t">{{titulo}} · {{periodo}} · {{anio}}</h2>' : cfg.title === 2 ? '<div class="band">{{titulo}} · {{periodo}} · {{anio}}</div>' : '';
+  const rows = infoRows(cfg);
+  const photoCell = cfg.photo ? `<td class="ph" rowspan="${rows.length}">{{foto_img}}</td>` : '';
+  const grid = rows.map((r, i) => {
+    const cells = r[0] === 'estudiante'
+      ? `<td class="k">Estudiante</td><td colspan="3">{{estudiante}}</td>`
+      : r.length === 2
+        ? `<td class="k">${fieldLabel(r[0])}</td><td>${FIELD_HTML[r[0]]}</td><td class="k">${fieldLabel(r[1])}</td><td>${FIELD_HTML[r[1]]}</td>`
+        : `<td class="k">${fieldLabel(r[0])}</td><td colspan="3">${FIELD_HTML[r[0]]}</td>`;
+    return `<tr>${cells}${i === 0 ? photoCell : ''}</tr>`;
+  }).join('');
+  const sum = cfg.sum ? '<table class="resumen"><tr><td>Promedio del periodo: <b>{{promedio}}</b> · {{desempeno_general}}</td><td style="text-align:right">Puesto: <b>{{puesto}}</b> de {{total_estudiantes}}</td></tr></table>' : '';
+  const headCss = cfg.head === 'color' ? '.notas th{background:{{color}};color:{{tinta}};border-color:{{color}}}'
+    : cfg.head === 'blanco' ? '.notas th{background:#fff;color:{{color}};border:none;border-bottom:2px solid {{color}};text-transform:uppercase;font-size:10.5px}.notas td{border:none;border-bottom:1px solid #e2e2e2}'
+    : '.notas th{background:#f0f0f0}';
+  return wrap(
+    `.head.col{flex-direction:column;text-align:center}
+.head .txt{text-align:${cfg.text}}
+.top{background:{{color}};color:{{tinta}};border-radius:10px;padding:12px 16px;margin-bottom:10px}
+.top .head{margin:0}
+.top img.logo{background:#fff;border-radius:8px;padding:4px}
+.t{text-align:center;margin:8px 0 10px;font-size:15px}
+.band{background:{{color}};color:{{tinta}};text-align:center;font-weight:bold;letter-spacing:.4px;padding:6px;margin-bottom:8px;text-transform:uppercase;font-size:12px}
+.grid td{padding:5px 8px}
+.grid td.k{background:#f3f3f3;font-weight:bold;width:92px;font-size:11px}
+.grid td.ph{width:100px;text-align:center;vertical-align:middle}
+.grid.plain td{border:none;padding:3px 6px}
+.grid.plain td.k{background:none}
+.notas{margin-top:10px}
+.notas td.asig{width:24%}
+${headCss}
+.resumen{margin-top:10px}
+.resumen td{font-size:13px;padding:7px 10px;background:#f7f7f7}`,
+    `${top}\n${title}\n<!--DATOS--><table class="grid${cfg.grid ? '' : ' plain'}">${grid}</table><!--/DATOS-->\n{{tabla_notas}}\n${sum}\n{{observacion_bloque}}\n{{escala}}\n{{firmas}}`
+  );
+}
+
 export const BUILTIN_TEMPLATES = [
+  { id: 'mio', name: 'Mi boletín (lo armas tú)', desc: 'Elige con botones el logo, el título, la tabla y el pie. Sin saber de programación.', tableStyle: 'colombia', html: mioHtml(DEFAULT_MIO), builtin: true },
   { id: 'clasico', name: 'Clásico institucional', desc: 'Encabezado centrado, tabla de materia, competencias y nota.', tableStyle: 'clasico', html: T_CLASICO, builtin: true },
   { id: 'colombia', name: 'Evaluativo Colombia', desc: 'Valoración numérica y desempeño Superior / Alto / Básico / Bajo, puesto, inasistencias y escala.', tableStyle: 'colombia', html: T_COLOMBIA, builtin: true },
   { id: 'moderno', name: 'Moderno con franja de color', desc: 'Franja con el color del colegio y resumen con promedio, desempeño y puesto.', tableStyle: 'colombia', html: T_MODERNO, builtin: true },
   { id: 'descriptivo', name: 'Descriptivo (sin números)', desc: 'Solo desempeños cualitativos. Útil para preescolar y primeros grados.', tableStyle: 'descriptivo', html: T_DESCRIPTIVO, builtin: true },
 ];
 
-export const allTemplates = (state) => [...BUILTIN_TEMPLATES, ...(state.templates || [])];
-export const currentTemplate = (state) => allTemplates(state).find((t) => t.id === state.templateId) || BUILTIN_TEMPLATES.find((t) => t.id === 'clasico');
+// "Mi boletín" se rearma con las opciones guardadas del colegio
+const resolveBuiltin = (state, t) => (t.id === 'mio' ? (() => { const cfg = getMio(state); return { ...t, tableStyle: cfg.table, html: mioHtml(cfg) }; })() : t);
+export const allTemplates = (state) => [...BUILTIN_TEMPLATES.map((t) => resolveBuiltin(state, t)), ...(state.templates || [])];
+export const currentTemplate = (state) => allTemplates(state).find((t) => t.id === state.templateId) || resolveBuiltin(state, BUILTIN_TEMPLATES.find((t) => t.id === 'clasico'));
 
 export function plainValues(state, student, p) {
   const sch = state.school;
@@ -403,7 +455,8 @@ function dxBlock(b, model, ctx, state, student) {
 
 function docxToHtml(state, student, p, template) {
   const model = getDesign(state).fontSet ? withoutFonts(readModel(template)) : readModel(template);
-  const blocks = expandBlocks(model.blocks, plainValues(state, student, p));
+  const expanded = expandBlocks(model.blocks, plainValues(state, student, p));
+    const blocks = getLayout(state).rows ? injectDatos(expanded) : expanded;
   const ctx = buildContext(state, student, p, template.tableStyle);
   const css = renderTemplate(BASE_CSS, ctx) + DX_CSS;
   const dsg = getDesign(state);
@@ -418,6 +471,10 @@ export function renderBulletin(state, student, p, template) {
   if (template.builtin && getLayout(state).rows) {
     const title = template.id === 'moderno' ? '<div class="sub" style="margin:14px 0 8px;color:#555">{{titulo}} · {{periodo}} · {{anio}}</div>' : '';
     html = html.replace(/<!--DATOS-->[\s\S]*?<!--\/DATOS-->/, `${title}{{datos_foto}}`);
+  }
+  // Plantilla propia (HTML) sin el marcador: el cuadro se pone justo encima de la tabla de notas
+  if (!template.builtin && getLayout(state).rows && !/\{\{\s*datos[ _-]?estudiante\s*\}\}/i.test(html)) {
+    html = /\{\{\s*tabla[ _-]?notas\s*\}\}/i.test(html) ? html.replace(/\{\{\s*tabla[ _-]?notas\s*\}\}/i, '{{datos_estudiante}}$&') : html;
   }
   return renderTemplate(html, ctx);
 }

@@ -356,4 +356,18 @@ export function expandBlocks(blocks, vals) {
   return out;
 }
 
+// Plantilla de Word sin {{datos_estudiante}}: el cuadro del diseñador se pone justo encima de la tabla de notas
+const hasBlock = (blocks, t) => blocks.some((b) => b.t === t || (b.t === 'table' && b.rows.some((r) => r.cells.some((c) => hasBlock(c.blocks || [], t)))));
+function putBefore(blocks, t, nb) {
+  const i = blocks.findIndex((b) => b.t === t);
+  if (i >= 0) { blocks.splice(i, 0, nb); return true; }
+  return blocks.some((b) => b.t === 'table' && b.rows.some((r) => r.cells.some((c) => putBefore(c.blocks || [], t, nb))));
+}
+export function injectDatos(blocks) {
+  if (hasBlock(blocks, 'datos_estudiante')) return blocks;
+  const copy = JSON.parse(JSON.stringify(blocks));
+  putBefore(copy, 'tabla_notas', { t: 'datos_estudiante' });
+  return copy;
+}
+
 export const usesNotes = (m) => /\{\{\s*tabla[ _-]?notas\s*\}\}/i.test(JSON.stringify(m.blocks));
