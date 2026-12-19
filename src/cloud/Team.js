@@ -32,6 +32,41 @@ function GroupsSheet({ member, schoolId, groups, onClose, onChange }) {
   );
 }
 
+function SubjectsSheet({ member, schoolId, groups, subjects, onClose }) {
+  const { toast } = useUI();
+  const [ids, setIds] = useState(null);
+  useEffect(() => {
+    supabase.from('subject_teachers').select('subject_id').eq('school_id', schoolId).eq('user_id', member.user_id)
+      .then(({ data, error }) => { if (error) { toast('No se pudieron cargar las materias'); setIds(new Set()); } else setIds(new Set((data || []).map((r) => r.subject_id))); });
+  }, [schoolId, member.user_id, toast]);
+  const toggle = async (sid) => {
+    const on = ids.has(sid);
+    const { error } = on
+      ? await supabase.from('subject_teachers').delete().match({ subject_id: sid, user_id: member.user_id })
+      : await supabase.from('subject_teachers').insert({ subject_id: sid, school_id: schoolId, user_id: member.user_id });
+    if (error) return toast('No se pudo cambiar. Si la materia es nueva, espera unos segundos a que se guarde y vuelve a intentar.');
+    const n = new Set(ids);
+    if (on) n.delete(sid); else n.add(sid);
+    setIds(n);
+  };
+  const withSubjects = groups.filter((g) => subjects.some((x) => x.groupId === g.id));
+  return (
+    <Sheet title={`Materias de ${member.email}`} onClose={onClose}>
+      <p className="hint">Marca las materias que da este docente. Solo podrá ver y llenar las notas de esas materias. Una materia sin ningún docente marcado la trabaja quien tenga el grupo.</p>
+      {ids === null && <p className="muted">Cargando…</p>}
+      {ids !== null && withSubjects.length === 0 && <p className="muted">Todavía no hay materias creadas.</p>}
+      {ids !== null && withSubjects.map((g) => (
+        <div key={g.id} className="field">
+          <span className="lbl">{g.name}</span>
+          {subjects.filter((x) => x.groupId === g.id).map((x) => (
+            <label key={x.id} className="check"><input type="checkbox" checked={ids.has(x.id)} onChange={() => toggle(x.id)} /> {x.name}</label>
+          ))}
+        </div>
+      ))}
+    </Sheet>
+  );
+}
+
 const money = (n) => '$' + Number(n).toLocaleString('es-CO');
 const dateFmt = (d) => new Date(d).toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -106,6 +141,7 @@ export default function Team() {
   const [picked, setPicked] = useState(new Set());
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [editingSubj, setEditingSubj] = useState(null);
   const [link, setLink] = useState('');
   const [plans, setPlans] = useState(false);
   const isOwner = cloud.role === 'owner';
@@ -174,6 +210,7 @@ export default function Team() {
                 <div className="sub muted">{ROLE[m.role]}{m.role === 'teacher' ? ` · ${m.group_ids.length} ${m.group_ids.length === 1 ? 'grupo' : 'grupos'}` : ''}</div>
               </div>
               {m.role === 'teacher' && <button className="btn small" onClick={() => setEditing(m)}>Grupos</button>}
+              {m.role === 'teacher' && <button className="btn small" onClick={() => setEditingSubj(m)}>Materias</button>}
               {m.role !== 'owner' && m.email !== cloud.email && <button className="btn small danger ghost" onClick={() => remove(m)}>Quitar</button>}
             </li>
           ))}
@@ -216,6 +253,7 @@ export default function Team() {
         )}
       </form>
       {editing && <GroupsSheet member={editing} schoolId={cloud.schoolId} groups={state.groups} onClose={() => { setEditing(null); load(); }} onChange={() => {}} />}
+      {editingSubj && <SubjectsSheet member={editingSubj} schoolId={cloud.schoolId} groups={state.groups} subjects={state.subjects} onClose={() => setEditingSubj(null)} />}
       {link && <LinkSheet link={link} school={cloud.schoolName} onClose={() => setLink('')} />}
       {plans && <PlansSheet usage={usage} isOwner={isOwner} schoolId={cloud.schoolId} onClose={() => setPlans(false)} />}
     </section>
