@@ -24,18 +24,20 @@ async function pageAll(factory) {
 }
 
 // Descarga todo lo que el usuario puede ver de un colegio (RLS filtra por rol y grupos)
-export async function loadSchool(sb, schoolId, def) {
+export async function loadSchool(sb, schoolId, def, isAdmin = true) {
   const q = (t) => () => sb.from(t).select('*').eq('school_id', schoolId).order(t === 'subjects' ? 'position' : 'created_at', { ascending: true, nullsFirst: false });
   const qk = (t) => () => sb.from(t).select('*').eq('school_id', schoolId);
   const { data: school, error } = await sb.from('schools').select('*').eq('id', schoolId).single();
   const { data: sess } = await sb.auth.getSession();
   const uid = sess && sess.session ? sess.session.user.id : null;
   if (error) throw error;
-  const [groups, students, subjects, competencies, grades, bulletin_notes, templates] = await Promise.all([
+  const [groups, students, subjects, competencies, grades, bulletin_notes, templates, subject_teachers, group_teachers] = await Promise.all([
     pageAll(q('groups')), pageAll(q('students')), pageAll(q('subjects')),
     pageAll(qk('competencies')), pageAll(qk('grades')), pageAll(qk('bulletin_notes')), pageAll(q('templates')),
+    pageAll(() => sb.from('subject_teachers').select('subject_id,user_id').eq('school_id', schoolId)),
+    pageAll(() => sb.from('group_teachers').select('group_id,user_id').eq('school_id', schoolId)),
   ]);
-  const state = rowsToState(def, { uid, school, groups, students, subjects, competencies, grades, bulletin_notes, templates });
+  const state = rowsToState(def, { uid, isAdmin, school, groups, students, subjects, competencies, grades, bulletin_notes, templates, subject_teachers, group_teachers });
   if (school.logo_path) {
     try {
       const { data: blob } = await sb.storage.from(BUCKET).download(school.logo_path);

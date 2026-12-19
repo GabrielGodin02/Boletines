@@ -135,7 +135,12 @@ export function rowsToState(def, d) {
     periods: Array.isArray(s.periods) && s.periods.length ? s.periods : def.periods,
     templateId: s.template_id || 'clasico',
     design: { ...def.design, ...(s.design || {}) },
-    groups: d.groups.map((g) => ({ id: g.id, name: g.name, jornada: g.jornada, teacher: g.teacher_name, own: Boolean(d.uid) && g.created_by === d.uid })),
+    groups: d.groups.map((g) => {
+      const own = Boolean(d.uid) && g.created_by === d.uid;
+      // limited: es docente de materia en ese grupo pero no lo dirige ni lo creó (no toca estudiantes, materias ni observaciones)
+      const directed = (d.group_teachers || []).some((r) => r.group_id === g.id && r.user_id === d.uid);
+      return { id: g.id, name: g.name, jornada: g.jornada, teacher: g.teacher_name, own, ...(d.isAdmin === false && !own && !directed ? { limited: true } : {}) };
+    }),
     students: d.students.map((x) => ({
       id: x.id, groupId: x.group_id, first: x.first_name, last: x.last_name, doc: x.doc || '', photo: '', photoPath: x.photo_path || '',
     })),
@@ -147,7 +152,10 @@ export function rowsToState(def, d) {
   const subs = [...d.subjects].sort((a, b) => a.position - b.position);
   const byId = {};
   subs.forEach((r) => {
-    byId[r.id] = { id: r.id, groupId: r.group_id, name: r.name, comp: {} };
+    // locked: la materia la da otro docente; se ve pero no se edita
+    const assigned = (d.subject_teachers || []).filter((x) => x.subject_id === r.id);
+    const locked = d.isAdmin === false && assigned.length > 0 && !assigned.some((x) => x.user_id === d.uid);
+    byId[r.id] = { id: r.id, groupId: r.group_id, name: r.name, comp: {}, ...(locked ? { locked: true } : {}) };
     state.subjects.push(byId[r.id]);
   });
   d.competencies.forEach((c) => {

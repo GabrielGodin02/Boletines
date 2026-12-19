@@ -444,6 +444,7 @@ export default function Bulletins() {
 
   const idx = studs.indexOf(student);
   const go = (d) => setSid(studs[(idx + d + studs.length) % studs.length].id);
+  const noteLocked = !!(state.groups.find((x) => x.id === student.groupId) || {}).limited;
   const note = state.notes[nkey(student.id, p)] || {};
   const setNote = (k, v) => update((s) => ({ ...s, notes: { ...s.notes, [nkey(student.id, p)]: { ...(s.notes[nkey(student.id, p)] || {}), [k]: v } } }));
 
@@ -485,13 +486,14 @@ export default function Bulletins() {
 
       <section className="card">
         <h3 className="h3">Datos de este boletín</h3>
+        {noteLocked && <p className="hint">Las inasistencias y observaciones las llena el director de grupo.</p>}
         <div className="two">
           <Field label="Inasistencias">
-            <input inputMode="numeric" value={note.fallas || ''} onChange={(e) => setNote('fallas', e.target.value.replace(/[^\d]/g, ''))} placeholder="0" />
+            <input inputMode="numeric" disabled={noteLocked} value={note.fallas || ''} onChange={(e) => setNote('fallas', e.target.value.replace(/[^\d]/g, ''))} placeholder="0" />
           </Field>
         </div>
         <Field label="Observaciones" hint={`Para ${student.first} en ${state.periods[p]}. Aparece en el boletín.`}>
-          <textarea rows={4} value={note.obs || ''} onChange={(e) => setNote('obs', e.target.value)} placeholder="Escribe aquí la observación del docente…" />
+          <textarea rows={4} disabled={noteLocked} value={note.obs || ''} onChange={(e) => setNote('obs', e.target.value)} placeholder="Escribe aquí la observación del docente…" />
         </Field>
       </section>
 

@@ -3,7 +3,7 @@ import { useStore, activeGroup, uid } from '../store';
 import { Empty, Field, Sheet, IconPlus, IconUp, IconDown, IconCopy, useUI } from '../ui';
 import { compList } from '../lib/templates';
 
-function SubjectCard({ sub, index, count, p }) {
+function SubjectCard({ sub, index, count, p, limited }) {
   const { state, update } = useStore();
   const { confirm, toast } = useUI();
   const [open, setOpen] = useState(false);
@@ -36,6 +36,14 @@ function SubjectCard({ sub, index, count, p }) {
 
   return (
     <section className="card">
+      {sub.locked ? (
+        <div className="subj-head">
+          <div className="grow">
+            <div className="name">{sub.name}</div>
+            <div className="sub muted">La da otro docente · solo lectura</div>
+          </div>
+        </div>
+      ) : (
       <button className="subj-head" onClick={() => setOpen(!open)} aria-expanded={open}>
         <div className="grow">
           <div className="name">{sub.name}</div>
@@ -43,10 +51,11 @@ function SubjectCard({ sub, index, count, p }) {
         </div>
         <span className="muted">{open ? 'Cerrar' : 'Editar'}</span>
       </button>
-      {open && (
+      )}
+      {open && !sub.locked && (
         <div className="subj-body">
           <Field label="Nombre de la materia">
-            <input value={sub.name} onChange={(e) => patch((x) => ({ ...x, name: e.target.value }))} />
+            <input value={sub.name} disabled={limited} onChange={(e) => patch((x) => ({ ...x, name: e.target.value }))} />
           </Field>
           <Field label={`Competencias a evaluar · ${state.periods[p]}`} hint="Escribe una competencia por línea.">
             <textarea
@@ -58,9 +67,9 @@ function SubjectCard({ sub, index, count, p }) {
           </Field>
           <div className="toolbar wrap">
             {p > 0 && <button className="btn small" onClick={copyPrev}><IconCopy size={16} /> Copiar del periodo anterior</button>}
-            <button className="btn small" onClick={() => move(-1)} disabled={index === 0} aria-label="Subir"><IconUp size={16} /></button>
-            <button className="btn small" onClick={() => move(1)} disabled={index === count - 1} aria-label="Bajar"><IconDown size={16} /></button>
-            <button className="btn small danger ghost" onClick={remove}>Eliminar materia</button>
+            {!limited && <button className="btn small" onClick={() => move(-1)} disabled={index === 0} aria-label="Subir"><IconUp size={16} /></button>}
+            {!limited && <button className="btn small" onClick={() => move(1)} disabled={index === count - 1} aria-label="Bajar"><IconDown size={16} /></button>}
+            {!limited && <button className="btn small danger ghost" onClick={remove}>Eliminar materia</button>}
           </div>
         </div>
       )}
@@ -112,12 +121,12 @@ export default function Subjects() {
     <>
       <div className="between" style={{ marginBottom: 12 }}>
         <p className="muted" style={{ margin: 0 }}>Competencias de <b>{state.periods[p]}</b></p>
-        <button className="btn primary" onClick={() => setAdding(true)}><IconPlus size={18} /> Materias</button>
+        {!g.limited && <button className="btn primary" onClick={() => setAdding(true)}><IconPlus size={18} /> Materias</button>}
       </div>
       {subs.length === 0 ? (
-        <Empty title="Este grupo no tiene materias">Agrega las materias y luego escribe las competencias de cada periodo.</Empty>
+        <Empty title="Este grupo no tiene materias">{g.limited ? 'El administrador te asignará las materias que das aquí.' : 'Agrega las materias y luego escribe las competencias de cada periodo.'}</Empty>
       ) : (
-        subs.map((s, i) => <SubjectCard key={s.id} sub={s} index={i} count={subs.length} p={p} />)
+        subs.map((s, i) => <SubjectCard key={s.id} sub={s} index={i} count={subs.length} p={p} limited={!!g.limited} />)
       )}
       {adding && <AddSheet group={g} onClose={() => setAdding(false)} />}
     </>

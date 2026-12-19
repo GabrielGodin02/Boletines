@@ -4,7 +4,7 @@ import { fmt, levelOf, levelClass, parseGrade, inRange } from '../lib/scale';
 import { compList } from '../lib/templates';
 import { Avatar, Empty } from '../ui';
 
-function GradeRow({ student, value, onCommit, sc }) {
+function GradeRow({ student, value, onCommit, sc, readOnly }) {
   const [txt, setTxt] = useState(typeof value === 'number' ? value.toFixed(sc.dec) : '');
   const bad = !inRange(sc, txt);
   const parsed = bad ? undefined : parseGrade(sc, txt);
@@ -51,6 +51,7 @@ function GradeRow({ student, value, onCommit, sc }) {
         placeholder="—"
         aria-label={`Nota de ${student.first} ${student.last}`}
         value={txt}
+        readOnly={readOnly}
         onChange={onChange}
         onBlur={onBlur}
         onKeyDown={onKey}
@@ -87,6 +88,8 @@ export default function Grades({ go }) {
         <button className="btn primary" style={{ marginTop: 14 }} onClick={() => go('estudiantes')}>Ir a Estudiantes</button>
       </Empty>
     );
+  if (!subs.length && g.limited)
+    return <Empty title="Aún no tienes materias en este grupo">El administrador te asignará las materias que das en este grupo.</Empty>;
   if (!subs.length)
     return (
       <Empty title="Falta crear las materias">
@@ -130,9 +133,11 @@ export default function Grades({ go }) {
           ) : (
             <p className="muted">Aún no definiste competencias para este periodo.</p>
           )}
-          <button className="btn small" onClick={() => go('materias')}>Editar competencias</button>
+          {!sub.locked && <button className="btn small" onClick={() => go('materias')}>Editar competencias</button>}
         </details>
       </section>
+
+      {sub.locked && <div className="alert">Esta materia la da otro docente. Puedes ver las notas pero no cambiarlas.</div>}
 
       <div className="summary-line">
         <span><b>{vals.length}</b> de {studs.length} con nota</span>
@@ -146,6 +151,7 @@ export default function Grades({ go }) {
             student={st}
             sc={sc}
             value={state.grades[gkey(st.id, sub.id, p)]}
+            readOnly={!!sub.locked}
             onCommit={(v) => commit(st.id, v)}
           />
         ))}

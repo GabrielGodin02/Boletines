@@ -45,7 +45,7 @@ function CloudInner({ syncer, bus, school, session, onSwitch, status, children }
 
   const pull = useCallback(async () => {
     await syncer.flushNow();
-    const fresh = await loadSchool(supabase, school.id, defaultState());
+    const fresh = await loadSchool(supabase, school.id, defaultState(), school.role !== 'teacher');
     fresh.ui = stateRef.current.ui;
     syncer.reset(fresh);
     replace(fresh, { silent: true });
@@ -103,7 +103,7 @@ function CloudSchool({ school, session, onSwitch, children }) {
     let off = false;
     (async () => {
       try {
-        const cloud = await loadSchool(supabase, school.id, defaultState());
+        const cloud = await loadSchool(supabase, school.id, defaultState(), school.role !== 'teacher');
         let initial = cloud;
         let imported = false;
         if (school.importLocal) {

@@ -201,7 +201,7 @@ export default function Students() {
             {g && <div className="muted">{g.jornada}{g.teacher ? ` · ${g.teacher}` : ''}</div>}
           </div>
           <div className="stack-end">
-            {(canAdmin || (g && g.own)) && g && <button className="btn small" onClick={() => setSheet({ type: 'group', item: g })}><IconEdit size={16} /> Editar</button>}
+            {(canAdmin || (g && g.own)) && g && !g.limited && <button className="btn small" onClick={() => setSheet({ type: 'group', item: g })}><IconEdit size={16} /> Editar</button>}
             <button className="btn small primary" onClick={() => setSheet({ type: 'group' })}><IconPlus size={16} /> Grupo</button>
           </div>
         </div>
@@ -211,10 +211,14 @@ export default function Students() {
         <Empty title="Crea tu primer grupo">Un grupo es un grado o curso (por ejemplo “3° B”). Dentro guardarás la lista de estudiantes. Si el administrador te compartió grupos, aparecerán aquí.</Empty>
       ) : (
         <>
-          <div className="toolbar">
-            <button className="btn primary" onClick={() => setSheet({ type: 'student' })}><IconPlus size={18} /> Estudiante</button>
-            <button className="btn" onClick={() => setSheet({ type: 'paste' })}>Pegar lista</button>
-          </div>
+          {g.limited ? (
+            <p className="hint">Eres docente de materia en este grupo: puedes ver la lista y poner tus notas. La lista la administra el director de grupo.</p>
+          ) : (
+            <div className="toolbar">
+              <button className="btn primary" onClick={() => setSheet({ type: 'student' })}><IconPlus size={18} /> Estudiante</button>
+              <button className="btn" onClick={() => setSheet({ type: 'paste' })}>Pegar lista</button>
+            </div>
+          )}
           {studs.length > 6 && <input className="search" type="search" placeholder="Buscar estudiante" value={q} onChange={(e) => setQ(e.target.value)} />}
           {studs.length === 0 ? (
             <Empty title="Este grupo no tiene estudiantes">Usa “Pegar lista” para cargar todo el curso de una vez.</Empty>
@@ -224,10 +228,10 @@ export default function Students() {
               <ul className="list card flush">
                 {shown.map((st) => (
                   <li key={st.id}>
-                    <button className="row btn-row" onClick={() => setSheet({ type: 'student', item: st })}>
+                    <button className="row btn-row" disabled={!!g.limited} onClick={() => setSheet({ type: 'student', item: st })}>
                       <Avatar student={st} />
                       <div className="grow"><div className="name">{listName(st)}</div>{st.doc && <div className="sub muted">{st.doc}</div>}</div>
-                      <IconEdit size={18} />
+                      {!g.limited && <IconEdit size={18} />}
                     </button>
                   </li>
                 ))}
