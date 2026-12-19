@@ -2,6 +2,7 @@ import { fmt, levelOf, levelClass, ranges } from './scale';
 import { gkey, nkey, studentAvg, ranking, fullName } from '../store';
 import { getDesign, mapFont, FONTS } from './design';
 import { isDocx, readModel, withoutFonts, expandBlocks } from './docx';
+import { getLayout, DEFAULT_LAYOUT, infoRows, fieldLabel } from './layout';
 
 export const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -86,6 +87,7 @@ export function buildContext(state, student, p, tableStyle = 'clasico') {
     logo_img: sch.logo ? `<img class="logo" src="${sch.logo}" alt="">` : '',
     logo_url: sch.logo || '',
     color: design.color,
+    tinta: inkFor(design.color),
     fuente: design.fontDef.css,
     hoja: design.pageDef.css,
     titulo: esc(sch.titulo),
@@ -115,6 +117,12 @@ export function buildContext(state, student, p, tableStyle = 'clasico') {
     firma_izq: esc(sch.firmaIzq),
     firma_der: esc(sch.firmaDer),
   };
+}
+
+export function inkFor(hex) {
+  const n = parseInt(String(hex).slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? '#111111' : '#ffffff';
 }
 
 export const PLACEHOLDERS = [
@@ -277,15 +285,66 @@ const T_DESCRIPTIVO = wrap(
 {{firmas}}`
 );
 
+// ---- "Mi boletín": se arma con las opciones del diseñador ----
+const FIELD_HTML = {
+  grado: '{{grado}}', jornada: '{{jornada}}', documento: '{{documento}}', periodo: '{{periodo}}', fallas: '{{fallas}}',
+  puesto: '{{puesto}} de {{total_estudiantes}}', docente: '{{docente}}', estudiante: '{{estudiante}}',
+};
+export function mioHtml(cfg) {
+  const txt = '<div class="txt"><h1>{{colegio}}</h1>{{info_html}}</div>';
+  const logo = cfg.logo === 'none' ? '' : '{{logo_img}}';
+  const inner = cfg.logo === 'right' ? txt + logo : logo + txt;
+  const head = `<div class="head${cfg.logo === 'center' ? ' col' : ''}">${inner}</div>`;
+  const top = cfg.band ? `<div class="top">${head}</div>` : head;
+  const title = cfg.title === 1 ? '<h2 class="t">{{titulo}} · {{periodo}} · {{anio}}</h2>' : cfg.title === 2 ? '<div class="band">{{titulo}} · {{periodo}} · {{anio}}</div>' : '';
+  const rows = infoRows(cfg);
+  const photoCell = cfg.photo ? `<td class="ph" rowspan="${rows.length}">{{foto_img}}</td>` : '';
+  const grid = rows.map((r, i) => {
+    const cells = r[0] === 'estudiante'
+      ? `<td class="k">Estudiante</td><td colspan="3">{{estudiante}}</td>`
+      : r.length === 2
+        ? `<td class="k">${fieldLabel(r[0])}</td><td>${FIELD_HTML[r[0]]}</td><td class="k">${fieldLabel(r[1])}</td><td>${FIELD_HTML[r[1]]}</td>`
+        : `<td class="k">${fieldLabel(r[0])}</td><td colspan="3">${FIELD_HTML[r[0]]}</td>`;
+    return `<tr>${cells}${i === 0 ? photoCell : ''}</tr>`;
+  }).join('');
+  const sum = cfg.sum ? '<table class="resumen"><tr><td>Promedio del periodo: <b>{{promedio}}</b> · {{desempeno_general}}</td><td style="text-align:right">Puesto: <b>{{puesto}}</b> de {{total_estudiantes}}</td></tr></table>' : '';
+  const headCss = cfg.head === 'color' ? '.notas th{background:{{color}};color:{{tinta}};border-color:{{color}}}'
+    : cfg.head === 'blanco' ? '.notas th{background:#fff;color:{{color}};border:none;border-bottom:2px solid {{color}};text-transform:uppercase;font-size:10.5px}.notas td{border:none;border-bottom:1px solid #e2e2e2}'
+    : '.notas th{background:#f0f0f0}';
+  return wrap(
+    `.head.col{flex-direction:column;text-align:center}
+.head .txt{text-align:${cfg.text}}
+.top{background:{{color}};color:{{tinta}};border-radius:10px;padding:12px 16px;margin-bottom:10px}
+.top .head{margin:0}
+.top img.logo{background:#fff;border-radius:8px;padding:4px}
+.t{text-align:center;margin:8px 0 10px;font-size:15px}
+.band{background:{{color}};color:{{tinta}};text-align:center;font-weight:bold;letter-spacing:.4px;padding:6px;margin-bottom:8px;text-transform:uppercase;font-size:12px}
+.grid td{padding:5px 8px}
+.grid td.k{background:#f3f3f3;font-weight:bold;width:92px;font-size:11px}
+.grid td.ph{width:100px;text-align:center;vertical-align:middle}
+.grid.plain td{border:none;padding:3px 6px}
+.grid.plain td.k{background:none}
+.notas{margin-top:10px}
+.notas td.asig{width:24%}
+${headCss}
+.resumen{margin-top:10px}
+.resumen td{font-size:13px;padding:7px 10px;background:#f7f7f7}`,
+    `${top}\n${title}\n<table class="grid${cfg.grid ? '' : ' plain'}">${grid}</table>\n{{tabla_notas}}\n${sum}\n${cfg.obs ? '{{observacion_bloque}}' : ''}\n${cfg.esc ? '{{escala}}' : ''}\n${cfg.sig ? '{{firmas}}' : ''}`
+  );
+}
+
 export const BUILTIN_TEMPLATES = [
+  { id: 'mio', name: 'Mi boletín (lo armas tú)', desc: 'Elige con botones el logo, los datos del estudiante, la tabla y las firmas. Sin saber de programación.', tableStyle: 'colombia', html: mioHtml(DEFAULT_LAYOUT), builtin: true },
   { id: 'clasico', name: 'Clásico institucional', desc: 'Encabezado centrado, tabla de materia, competencias y nota.', tableStyle: 'clasico', html: T_CLASICO, builtin: true },
   { id: 'colombia', name: 'Evaluativo Colombia', desc: 'Valoración numérica y desempeño Superior / Alto / Básico / Bajo, puesto, inasistencias y escala.', tableStyle: 'colombia', html: T_COLOMBIA, builtin: true },
   { id: 'moderno', name: 'Moderno con franja de color', desc: 'Franja con el color del colegio y resumen con promedio, desempeño y puesto.', tableStyle: 'colombia', html: T_MODERNO, builtin: true },
   { id: 'descriptivo', name: 'Descriptivo (sin números)', desc: 'Solo desempeños cualitativos. Útil para preescolar y primeros grados.', tableStyle: 'descriptivo', html: T_DESCRIPTIVO, builtin: true },
 ];
 
-export const allTemplates = (state) => [...BUILTIN_TEMPLATES, ...(state.templates || [])];
-export const currentTemplate = (state) => allTemplates(state).find((t) => t.id === state.templateId) || BUILTIN_TEMPLATES[0];
+// "Mi boletín" se rearma con las opciones guardadas del colegio
+const resolveBuiltin = (state, t) => (t.id === 'mio' ? (() => { const cfg = getLayout(state); return { ...t, tableStyle: cfg.table, html: mioHtml(cfg) }; })() : t);
+export const allTemplates = (state) => [...BUILTIN_TEMPLATES.map((t) => resolveBuiltin(state, t)), ...(state.templates || [])];
+export const currentTemplate = (state) => allTemplates(state).find((t) => t.id === state.templateId) || resolveBuiltin(state, BUILTIN_TEMPLATES.find((t) => t.id === 'clasico'));
 
 export function plainValues(state, student, p) {
   const sch = state.school;
@@ -432,7 +491,7 @@ export function openForPrint(html) {
 }
 
 export const SAMPLE_TEMPLATE_FILE = () => {
-  const t = BUILTIN_TEMPLATES[1].html;
+  const t = BUILTIN_TEMPLATES.find((b) => b.id === 'colombia').html;
   return `<!-- PLANTILLA DE BOLETÍN
 Edita el diseño como quieras (HTML y CSS normales). Donde necesites datos escribe un marcador entre llaves dobles, por ejemplo {{estudiante}}.
 

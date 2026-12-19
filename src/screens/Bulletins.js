@@ -8,6 +8,7 @@ import { downloadFile, readText, safeName } from '../lib/images';
 import { FONTS, PAGES, getDesign } from '../lib/design';
 import { buildPdf, savePdf } from '../lib/pdf';
 import { isDocx, readModel, parseDocx, modelToHtmlField, usesNotes } from '../lib/docx';
+import { LOGO_POS, TEXT_ALIGN, TITLE_MODE, FIELDS, TABLES, HEADS, getLayout } from '../lib/layout';
 import { useCloud } from '../cloud/CloudApp';
 import { Empty, Field, Sheet, IconChevronL, IconChevronR, IconPrint, IconDownload, IconUpload, IconCopy, IconEdit, IconCheck, useUI } from '../ui';
 
@@ -62,7 +63,7 @@ function CopyMarker({ k, d }) {
   );
 }
 
-function TemplateSheet({ onClose }) {
+function TemplateSheet({ onClose, onLayout }) {
   const { state, update } = useStore();
   const cloud = useCloud();
   const canAdmin = !cloud || cloud.isAdmin;
@@ -181,6 +182,7 @@ function TemplateSheet({ onClose }) {
             </button>
             <div className="tpl-actions">
               {canAdmin && !t.builtin && <button className="btn small" onClick={() => setEditId(t.id)}><IconEdit size={16} /> Editar</button>}
+              {canAdmin && t.id === 'mio' && <button className="btn small" onClick={() => { choose('mio'); onLayout(); }}><IconEdit size={16} /> Personalizar</button>}
             </div>
           </li>
         ))}
@@ -240,13 +242,81 @@ function TemplateSheet({ onClose }) {
             </div>
             <div className="toolbar wrap">
               <select value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)} aria-label="Plantilla a copiar">
-                {BUILTIN_TEMPLATES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                {BUILTIN_TEMPLATES.filter((t) => t.id !== 'mio').map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
               </select>
               <button className="btn small" onClick={() => duplicate(BUILTIN_TEMPLATES.find((t) => t.id === copyFrom))}><IconCopy size={16} /> Crear copia editable</button>
             </div>
           </details>
         </div>
       ) : <p className="hint">Solo los administradores del colegio pueden crear o editar plantillas. Tu elección aquí es solo para imprimir en este momento.</p>}
+    </Sheet>
+  );
+}
+
+function Chips({ label, value, options, onPick }) {
+  return (
+    <div className="field">
+      <span className="lbl">{label}</span>
+      <div className="chips">
+        {options.map(([k, t]) => (
+          <button key={String(k)} type="button" className={'chip' + (value === k ? ' on' : '')} aria-pressed={value === k} onClick={() => onPick(k)}>{t}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function LayoutSheet({ onClose, student, p }) {
+  const { state, update } = useStore();
+  const cfg = getLayout(state);
+  const tpl = currentTemplate(state);
+  const design = designFor(state, tpl);
+  const set = (patch) => update((s) => ({ ...s, templateId: 'mio', design: { ...(s.design || {}), v: 2, b: { ...((s.design && s.design.b) || {}), ...patch } } }));
+  const flag = (k, label) => (
+    <button type="button" className={'chip' + (cfg[k] ? ' on' : '')} aria-pressed={!!cfg[k]} onClick={() => set({ [k]: cfg[k] ? 0 : 1 })}>{label}</button>
+  );
+  const html = useMemo(
+    () => composeDocument([renderBulletin(state, student, p, tpl)], { preview: true, design }),
+    // eslint-disable-next-line
+    [state, student, p, tpl, design.page]
+  );
+  const toggleField = (k) => set({ f: cfg.f.includes(k) ? cfg.f.filter((x) => x !== k) : [...cfg.f, k] });
+  return (
+    <Sheet title="Arma tu boletín" onClose={onClose} wide>
+      <p className="muted">Toca las opciones y mira cómo queda. No necesitas saber nada de diseño.</p>
+      <Preview key={design.page + 'mio'} html={html} pageW={design.pageDef.w} pageH={design.pageDef.h} />
+      <div className="card inner">
+        <b>Encabezado</b>
+        <Chips label="Logo" value={cfg.logo} options={LOGO_POS} onPick={(v) => set({ logo: v })} />
+        <Chips label="Texto del colegio" value={cfg.text} options={TEXT_ALIGN} onPick={(v) => set({ text: v })} />
+        <div className="field"><span className="lbl">Fondo del encabezado</span><div className="chips">{flag('band', 'Sobre franja de color')}</div></div>
+        <Chips label="Título del boletín" value={cfg.title} options={TITLE_MODE} onPick={(v) => set({ title: v })} />
+      </div>
+      <div className="card inner">
+        <b>Datos del estudiante</b>
+        <div className="field">
+          <span className="lbl">¿Qué datos quieres mostrar?</span>
+          <div className="chips">
+            {FIELDS.map(([k, t]) => (
+              <button key={k} type="button" className={'chip' + (cfg.f.includes(k) ? ' on' : '')} aria-pressed={cfg.f.includes(k)} onClick={() => toggleField(k)}>{t}</button>
+            ))}
+          </div>
+          <span className="hint">El nombre siempre aparece.</span>
+        </div>
+        <div className="field"><span className="lbl">Otras opciones</span><div className="chips">{flag('photo', 'Foto del estudiante')}{flag('grid', 'Con cuadrícula')}</div></div>
+      </div>
+      <div className="card inner">
+        <b>Notas</b>
+        <Chips label="Tabla" value={cfg.table} options={TABLES} onPick={(v) => set({ table: v })} />
+        <Chips label="Encabezado de la tabla" value={cfg.head} options={HEADS} onPick={(v) => set({ head: v })} />
+      </div>
+      <div className="card inner">
+        <b>Al final del boletín</b>
+        <div className="chips">
+          {flag('sum', 'Promedio y puesto')}{flag('obs', 'Observaciones')}{flag('esc', 'Escala de valoración')}{flag('sig', 'Firmas')}
+        </div>
+      </div>
+      <button className="btn primary" onClick={onClose}><IconCheck size={18} /> Listo, usar este diseño</button>
     </Sheet>
   );
 }
@@ -270,6 +340,7 @@ export default function Bulletins() {
   const studs = useMemo(() => sortStudents(state.students.filter((x) => x.groupId === g?.id)), [state.students, g]);
   const [sid, setSid] = useState(null);
   const [tplSheet, setTplSheet] = useState(false);
+  const [layoutSheet, setLayoutSheet] = useState(false);
   const student = studs.find((x) => x.id === sid) || studs[0];
   const tpl = currentTemplate(state);
 
@@ -340,7 +411,8 @@ export default function Bulletins() {
         <button className="btn" onClick={printOne}><IconPrint size={18} /> Imprimir</button>
       </div>
 
-      {tplSheet && <TemplateSheet onClose={() => setTplSheet(false)} />}
+      {tplSheet && <TemplateSheet onClose={() => setTplSheet(false)} onLayout={() => { setTplSheet(false); setLayoutSheet(true); }} />}
+      {layoutSheet && <LayoutSheet student={student} p={p} onClose={() => setLayoutSheet(false)} />}
     </>
   );
 }
